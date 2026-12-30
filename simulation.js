@@ -1066,7 +1066,7 @@ function statMetric(label, value) {
 function adaptiveModels() {
   return Array.from({ length: 4 }, (_, j) => {
     const a = agents.find((a) => a.slot === 16 + j),
-      label = a ? ["Rule", "Table", "Linear", "Net"][a.brain] : "Waiting";
+      label = a ? ["Rule", "Lookup", "Linear", "Net"][a.brain] : "Waiting";
     return '<span title="Slot ' + (j + 1) + ": " + label + '">' + label + "</span>";
   }).join("");
 }
