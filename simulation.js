@@ -518,10 +518,16 @@ function brainInterval(b) {
 const ABSORPTION_DURATION_MS = 240,
   GROWTH_DURATION_MS = 180,
   MAX_ABSORPTION_GHOSTS = 32,
-  MAX_METABALL_BRIDGES = 32;
+  MAX_FIELD_PIXELS = 48000,
+  MAX_FIELD_CHECKS = 160000,
+  MIN_FIELD_SCALE = 0.4;
 let visualClock = 0,
   absorptionGhosts = [],
-  growthVisuals = new WeakMap();
+  growthVisuals = new WeakMap(),
+  fieldCanvas = null,
+  fieldContext = null,
+  fieldImage = null,
+  renderOverrun = false;
 function clearAbsorptionVisuals() {
   absorptionGhosts = [];
   growthVisuals = new WeakMap();
@@ -545,6 +551,7 @@ function displayedRadius(a) {
 }
 function recordAbsorption(eater, victim) {
   // Capture the victim before its removal and the eater before its mass changes.
+  if (simpleRendering()) return;
   const from = displayedRadius(eater);
   growthVisuals.set(eater, { from, start: visualClock });
   if (absorptionGhosts.length >= MAX_ABSORPTION_GHOSTS) absorptionGhosts.shift();
@@ -557,162 +564,223 @@ function recordAbsorption(eater, victim) {
     start: visualClock,
   });
 }
-// Each blob has a slightly larger invisible visual influence field. Eligible
-// predator/prey pairs form a tapered, tangent Bezier neck where fields overlap.
+// Connected eligible blobs are rendered as one local metaball color field, not
+// overlapping bridge polygons. The compact influence kernel is exactly 1 at
+// a blob's visible radius and vanishes at its invisible outer radius.
 function visualInfluence(r) {
-  return r + Math.min(18, Math.max(4, r * 0.25));
+  return r + Math.min(20, Math.max(5, r * 0.34));
 }
-function metaballGeometry(a, b) {
-  const dx = b.x - a.x,
-    dy = b.y - a.y,
-    d = Math.hypot(dx, dy),
-    reach = visualInfluence(a.r) + visualInfluence(b.r);
-  if (d >= reach || d <= Math.abs(a.r - b.r) + 1e-6 || a.r <= 0.1 || b.r <= 0.1)
-    return null;
-  const angle = Math.atan2(dy, dx),
-    tangent = Math.acos(clamp((a.r - b.r) / d, -1, 1));
-  const overlap = d < a.r + b.r;
-  const u1 = overlap
-    ? Math.acos(clamp((a.r * a.r + d * d - b.r * b.r) / (2 * a.r * d), -1, 1))
-    : 0;
-  const u2 = overlap
-    ? Math.acos(clamp((b.r * b.r + d * d - a.r * a.r) / (2 * b.r * d), -1, 1))
-    : 0;
-  const closeness = clamp((reach - d) / Math.max(1, reach - a.r - b.r), 0, 1),
-    v = 0.55 * easeOut(closeness);
-  const a1 = angle + u1 + (tangent - u1) * v,
-    a2 = angle - u1 - (tangent - u1) * v;
-  const b1 = angle + Math.PI - u2 - (Math.PI - u2 - tangent) * v,
-    b2 = angle - Math.PI + u2 + (Math.PI - u2 - tangent) * v;
-  const point = (c, theta) => ({
-    x: c.x + Math.cos(theta) * c.r,
-    y: c.y + Math.sin(theta) * c.r,
-  });
-  const offset = (p, theta, length) => ({
-    x: p.x + Math.cos(theta) * length,
-    y: p.y + Math.sin(theta) * length,
-  });
-  const p1 = point(a, a1),
-    p2 = point(b, b1),
-    p3 = point(b, b2),
-    p4 = point(a, a2);
-  const handle = Math.min(v * 2.4, Math.hypot(p1.x - p2.x, p1.y - p2.y) / (a.r + b.r));
-  return {
-    p1,
-    p2,
-    p3,
-    p4,
-    c1: offset(p1, a1 - Math.PI / 2, a.r * handle),
-    c2: offset(p2, b1 + Math.PI / 2, b.r * handle),
-    c3: offset(p3, b2 - Math.PI / 2, b.r * handle),
-    c4: offset(p4, a2 + Math.PI / 2, a.r * handle),
-    start: clamp((a.r * Math.cos(a1 - angle)) / d, 0, 0.49),
-    end: clamp(1 + (b.r * Math.cos(b1 - angle)) / d, 0.51, 1),
-  };
+function fieldsOverlap(a, b) {
+  return D(a, b) < visualInfluence(a.r) + visualInfluence(b.r);
+}
+// Giant bodies remain clean circles: joining very unequal radii looks stretched.
+function comparableVisualRadii(a, b) {
+  const big = Math.max(a.r, b.r),
+    small = Math.min(a.r, b.r);
+  return small > 0 && big <= H * 0.22 && big / small <= 3.5;
 }
 function eligibleMetaballPair(a, b) {
   return (
+    comparableVisualRadii(a, b) &&
     Math.max(a.agent.mass, b.agent.mass) >=
-    Math.min(a.agent.mass, b.agent.mass) * MASS_RATIO
+      Math.min(a.agent.mass, b.agent.mass) * MASS_RATIO
   );
 }
-function drawMetaballBridge(a, b, g, alpha = 1) {
-  const gradient = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
-  gradient.addColorStop(0, a.color);
-  gradient.addColorStop(g.start, a.color);
-  gradient.addColorStop(g.end, b.color);
-  gradient.addColorStop(1, b.color);
-  ctx.globalAlpha = alpha;
-  ctx.fillStyle = gradient;
+function simpleRendering() {
+  return (
+    (Number.isFinite(deviceLimit) && speed >= deviceLimit) || (renderOverrun && speed >= 8)
+  );
+}
+function circleVisual(a) {
+  ctx.globalAlpha = 0.22;
+  ctx.fillStyle = a.color;
   ctx.beginPath();
-  ctx.moveTo(g.p1.x, g.p1.y);
-  ctx.bezierCurveTo(g.c1.x, g.c1.y, g.c2.x, g.c2.y, g.p2.x, g.p2.y);
-  ctx.lineTo(g.p3.x, g.p3.y);
-  ctx.bezierCurveTo(g.c3.x, g.c3.y, g.c4.x, g.c4.y, g.p4.x, g.p4.y);
-  ctx.closePath();
+  ctx.arc(a.x, a.y, a.r + 5, 0, Math.PI * 2);
   ctx.fill();
   ctx.globalAlpha = 1;
+  ctx.beginPath();
+  ctx.arc(a.x, a.y, a.r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#0c1910";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+}
+function colorChannels(color) {
+  const hex = color.slice(1);
+  return hex.length === 3
+    ? Array.from(hex, (s) => parseInt(s + s, 16))
+    : [
+        parseInt(hex.slice(0, 2), 16),
+        parseInt(hex.slice(2, 4), 16),
+        parseInt(hex.slice(4, 6), 16),
+      ];
+}
+function fieldNodes(group) {
+  return group.map((a) => {
+    const reach = visualInfluence(a.r);
+    return {
+      ...a,
+      reach,
+      reach2: reach * reach,
+      margin: reach - a.r,
+      rgb: colorChannels(a.color),
+      weight: a.alpha ?? 1,
+    };
+  });
+}
+function evaluateField(nodes, x, y) {
+  let sum = 0,
+    red = 0,
+    green = 0,
+    blue = 0;
+  for (const a of nodes) {
+    const d2 = (x - a.x) ** 2 + (y - a.y) ** 2;
+    if (d2 >= a.reach2) continue;
+    const f = ((a.reach - Math.sqrt(d2)) / a.margin) ** 2 * a.weight;
+    sum += f;
+    red += a.rgb[0] * f;
+    green += a.rgb[1] * f;
+    blue += a.rgb[2] * f;
+  }
+  return sum > 0
+    ? { sum, red: red / sum, green: green / sum, blue: blue / sum }
+    : { sum: 0, red: 0, green: 0, blue: 0 };
+}
+function drawFieldGroup(group, budget) {
+  const nodes = fieldNodes(group),
+    left = Math.max(0, Math.floor(Math.min(...nodes.map((a) => a.x - a.reach)))),
+    top = Math.max(0, Math.floor(Math.min(...nodes.map((a) => a.y - a.reach))));
+  const right = Math.min(W, Math.ceil(Math.max(...nodes.map((a) => a.x + a.reach)))),
+    bottom = Math.min(H, Math.ceil(Math.max(...nodes.map((a) => a.y + a.reach))));
+  const width = right - left,
+    height = bottom - top,
+    area = width * height;
+  if (width <= 0 || height <= 0) return true;
+  const scale = Math.min(
+    1,
+    Math.sqrt(budget.pixels / area),
+    Math.sqrt(budget.checks / (area * nodes.length)),
+  );
+  if (scale < MIN_FIELD_SCALE) return false;
+  const w = Math.max(1, Math.floor(width * scale)),
+    h = Math.max(1, Math.floor(height * scale)),
+    pixels = w * h;
+  if (pixels > budget.pixels || pixels * nodes.length > budget.checks) return false;
+  if (!fieldCanvas) {
+    if (typeof document.createElement !== "function") return false;
+    fieldCanvas = document.createElement("canvas");
+    fieldContext = fieldCanvas.getContext("2d");
+    if (!fieldContext) {
+      fieldCanvas = null;
+      return false;
+    }
+  }
+  if (fieldCanvas.width !== w || fieldCanvas.height !== h || !fieldImage) {
+    fieldCanvas.width = w;
+    fieldCanvas.height = h;
+    fieldImage = fieldContext.createImageData(w, h);
+  }
+  budget.pixels -= pixels;
+  budget.checks -= pixels * nodes.length;
+  const data = fieldImage.data,
+    px = width / w,
+    py = height / h,
+    minMargin = Math.min(...nodes.map((a) => a.margin)),
+    edge = Math.max(0.15, Math.min(0.7, (Math.max(px, py) * 2) / minMargin));
+  for (let j = 0, k = 0; j < h; j++)
+    for (let i = 0; i < w; i++, k += 4) {
+      const { sum, red, green, blue } = evaluateField(
+        nodes,
+        left + (i + 0.5) * px,
+        top + (j + 0.5) * py,
+      );
+      // Anti-aliased exterior edge; color is one normalized weighted mixture, so
+      // three-way intersections cannot overpaint one another or leave inner seams.
+      const alpha = clamp((sum - 1) / edge + 0.5, 0, 1);
+      data[k] = red;
+      data[k + 1] = green;
+      data[k + 2] = blue;
+      data[k + 3] = 255 * alpha;
+    }
+  fieldContext.putImageData(fieldImage, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.drawImage(fieldCanvas, left, top, width, height);
+  return true;
+}
+function visualComponents(live, ghosts) {
+  const nodes = live.concat(ghosts),
+    parent = nodes.map((_, i) => i),
+    byAgent = new Map(live.map((a, i) => [a.agent, i]));
+  function root(i) {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i]];
+      i = parent[i];
+    }
+    return i;
+  }
+  function join(i, j) {
+    const a = root(i),
+      b = root(j);
+    if (a !== b) parent[b] = a;
+  }
+  for (let i = 0; i < live.length; i++)
+    for (let j = i + 1; j < live.length; j++)
+      if (eligibleMetaballPair(live[i], live[j]) && fieldsOverlap(live[i], live[j]))
+        join(i, j);
+  for (let i = 0; i < ghosts.length; i++) {
+    const j = byAgent.get(ghosts[i].eater);
+    if (j !== undefined && comparableVisualRadii(live[j], ghosts[i]))
+      join(j, live.length + i);
+  }
+  const groups = new Map();
+  for (let i = 0; i < nodes.length; i++) {
+    const r = root(i);
+    if (!groups.has(r)) groups.set(r, []);
+    groups.get(r).push(nodes[i]);
+  }
+  return [...groups.values()];
 }
 function drawBlobVisuals() {
-  const live = agents
-    .concat(player ? [player] : [])
-    .map((agent) => ({
-      agent,
-      x: agent.x,
-      y: agent.y,
-      r: displayedRadius(agent),
-      color: blobColor(agent),
-    }));
+  const simple = simpleRendering();
+  const live = agents.concat(player ? [player] : []).map((agent) => ({
+    agent,
+    x: agent.x,
+    y: agent.y,
+    r: simple ? radius(agent) : displayedRadius(agent),
+    color: blobColor(agent),
+  }));
+  // At the learned device ceiling (or an overrun at high speed), use plain
+  // circles automatically. Resuming slower speed restores the visual field.
+  if (simple) {
+    clearAbsorptionVisuals();
+    for (const a of live) circleVisual(a);
+    return live;
+  }
   const byAgent = new Map(live.map((a) => [a.agent, a])),
-    connected = new Set(),
-    bridges = [];
-  for (let i = 0; i < live.length; i++)
-    for (let j = i + 1; j < live.length; j++) {
-      const a = live[i],
-        b = live[j];
-      if (bridges.length >= MAX_METABALL_BRIDGES || !eligibleMetaballPair(a, b)) continue;
-      const g = metaballGeometry(a, b);
-      if (g) {
-        bridges.push({ a, b, g, alpha: 1 });
-        connected.add(a.agent);
-        connected.add(b.agent);
-      }
-    }
+    ghosts = [];
   absorptionGhosts = absorptionGhosts.filter(
     (g) => visualClock - g.start < ABSORPTION_DURATION_MS,
   );
-  const ghosts = [];
   for (const g of absorptionGhosts) {
     const eater = byAgent.get(g.eater);
     if (!eater) continue;
     const progress = clamp((visualClock - g.start) / ABSORPTION_DURATION_MS, 0, 1);
-    // Keep the relative contact point: shrink in place, rather than sliding to the centre.
-    const victim = {
-      x: eater.x + g.dx,
-      y: eater.y + g.dy,
-      r: g.r * (1 - easeOut(progress)),
-      color: g.color,
-      alpha: 0.85 * (1 - progress),
-    };
-    if (victim.r <= 0.1) continue;
-    ghosts.push(victim);
-    const shape = metaballGeometry(eater, victim);
-    if (shape && bridges.length < MAX_METABALL_BRIDGES) {
-      bridges.push({ a: eater, b: victim, g: shape, alpha: victim.alpha });
-      connected.add(eater.agent);
-    }
+    const r = g.r * (1 - easeOut(progress));
+    if (r > 0.1)
+      ghosts.push({
+        x: eater.x + g.dx,
+        y: eater.y + g.dy,
+        r,
+        color: g.color,
+        alpha: 1 - progress,
+        eater: g.eater,
+      });
   }
-  // Halos and bodies first; gradient bridges sit across the circle edges, with
-  // no dark seam on connected partners. Text and the player's outline stay above.
-  for (const a of live) {
-    ctx.globalAlpha = 0.22;
-    ctx.fillStyle = a.color;
-    ctx.beginPath();
-    ctx.arc(a.x, a.y, a.r + 5, 0, Math.PI * 2);
-    ctx.fill();
+  const budget = { pixels: MAX_FIELD_PIXELS, checks: MAX_FIELD_CHECKS };
+  for (const group of visualComponents(live, ghosts)) {
+    if (group.length > 1 && drawFieldGroup(group, budget)) continue;
+    for (const a of group) if (a.agent) circleVisual(a);
   }
-  ctx.globalAlpha = 1;
-  for (const a of live) {
-    ctx.fillStyle = a.color;
-    ctx.beginPath();
-    ctx.arc(a.x, a.y, a.r, 0, Math.PI * 2);
-    ctx.fill();
-    if (!connected.has(a.agent)) {
-      ctx.strokeStyle = "#0c1910";
-      ctx.lineWidth = 2;
-      ctx.stroke();
-    }
-  }
-  for (const a of ghosts) {
-    ctx.globalAlpha = a.alpha;
-    ctx.fillStyle = a.color;
-    ctx.beginPath();
-    ctx.arc(a.x, a.y, a.r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-  for (const bridge of bridges)
-    drawMetaballBridge(bridge.a, bridge.b, bridge.g, bridge.alpha);
   return live;
 }
 function draw() {
@@ -1055,6 +1123,7 @@ function setSpeed(next) {
   const previous = speed;
   speed = Math.max(0.125, next);
   if (speed !== previous) {
+    renderOverrun = false;
     acc = 0;
     measuredTime = 0;
     measuredSim = 0;
@@ -1064,6 +1133,7 @@ function setSpeed(next) {
 }
 function clearDeviceLimit() {
   deviceLimit = Infinity;
+  renderOverrun = false;
   acc = 0;
   measuredTime = 0;
   measuredSim = 0;
@@ -1105,6 +1175,7 @@ function frame(ms) {
       requested > cap + 0.001 ||
       acc + STEP_EPS >= STEP_SECONDS ||
       performance.now() - begin > FRAME_BUDGET;
+    renderOverrun = overrun;
     if (overrun && !Number.isFinite(deviceLimit)) deviceLimit = speed;
     measuredTime += delta;
     measuredSim += t - before;
