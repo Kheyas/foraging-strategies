@@ -32,6 +32,7 @@ let histories = [],
   mode = 0,
   seasonStart = 0,
   paused = false,
+  godMode = false,
   player = null,
   target = null,
   nextSpawn = 0,
@@ -213,6 +214,8 @@ function refreshSeason() {
 }
 function reset() {
   clearAbsorptionVisuals();
+  godMode = false;
+  refreshGodMode();
   seed = 20261230;
   t = 0;
   seasonStart = 0;
@@ -451,7 +454,7 @@ function step(dt) {
     }
     let speed = moveSpeed(a.mass);
     if (a === player && (!target || D(a, target) < 8)) speed = 0;
-    a.mass -= 0.16 * dt;
+    a.mass -= 0.16 * dt + (godMode ? 0 : sizeUpkeep(a.mass) * dt);
     const r = radius(a);
     a.vx += (Math.cos(a.heading) * speed - a.vx) * Math.min(1, dt * 9);
     a.vy += (Math.sin(a.heading) * speed - a.vy) * Math.min(1, dt * 9);
@@ -507,6 +510,13 @@ function step(dt) {
   }
   if (dead.size) agents = agents.filter((a) => !dead.has(a));
   tryPendingRespawns();
+}
+function refreshGodMode() {
+  ui("godmode").setAttribute("aria-pressed", String(godMode));
+}
+// Universal size-dependent upkeep, independent of inference cost and season.
+function sizeUpkeep(mass) {
+  return 0.00003 * Math.pow(Math.max(0, mass), 1.5);
 }
 function inferenceFee(brain) {
   return mode ? SEASON_FEE : FEES[brain];
@@ -1012,6 +1022,10 @@ function renderStats() {
     Math.floor(t) +
     "s";
 }
+ui("godmode").onclick = () => {
+  godMode = !godMode;
+  refreshGodMode();
+};
 ui("metric").onchange = (e) => {
   metric = e.target.value;
   renderStats();

@@ -7,7 +7,7 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Foraging Strategies</title>
-    <link rel="stylesheet" href="styles.css?v=0.11.8" />
+    <link rel="stylesheet" href="styles.css?v=0.11.9" />
   </head>
   <body>
     <main>
@@ -16,7 +16,7 @@
           <h1>Foraging Strategies</h1>
           <small class="subtitle">
             <span>Same arena. Different inference.</span>
-            <span class="version" aria-label="Version 0.11.8">· v0.11.8</span>
+            <span class="version" aria-label="Version 0.11.9">· v0.11.9</span>
             <a
               class="source"
               href="https://github.com/Kheyas/foraging-strategies"
@@ -37,6 +37,30 @@
                 />
               </svg>
             </a>
+            <button
+              type="button"
+              class="godmode"
+              id="godmode"
+              aria-label="God mode"
+              aria-pressed="false"
+              title="God mode (disable size-dependent upkeep)"
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="4" />
+                <path
+                  d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42m0-14.14-1.42 1.42m-11.3 11.3-1.42 1.42"
+                />
+              </svg>
+            </button>
           </small>
         </div>
         <div class="controls">
@@ -99,11 +123,12 @@
         <p>
           All use the same action and perception interface. Stable uses tiered illustrative
           mass costs; Seasons uses equal costs (0.10 mass per simulated second) to compare
-          inference methods independently of the fee assumptions. Seasons change the
-          underlying reward structure: uniform food, recurring patches, a nutrient gradient,
-          then a color-by-climate interaction. Stable mode preserves the uniform baseline;
-          Try seasons changes the world when you choose. This is an experimental sketch, not
-          a controlled benchmark. Local human play only; no LLM or networked multiplayer.
+          inference methods independently of the fee assumptions. Larger blobs also need
+          more food to cover their size-dependent upkeep. Seasons change the underlying
+          reward structure: uniform food, recurring patches, a nutrient gradient, then a
+          color-by-climate interaction. Stable mode preserves the uniform baseline; Try
+          seasons changes the world when you choose. This is an experimental sketch, not a
+          controlled benchmark. Local human play only; no LLM or networked multiplayer.
         </p>
         <p>
           Original idea:
@@ -118,6 +143,6 @@
         </p>
       </details>
     </main>
-    <script src="simulation.js?v=0.11.8"></script>
+    <script src="simulation.js?v=0.11.9"></script>
   </body>
 </html>
