@@ -89,7 +89,7 @@ canvas {
 }
 .legend {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 7px;
 }
 .stat {
@@ -147,7 +147,7 @@ p {
     place-items: start center;
   }
   .legend {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .stat {
     padding: 8px;
@@ -364,4 +364,130 @@ p {
 .source:hover,
 .source:focus-visible {
   color: #c1ee91;
+}
+
+/* Keep metric changes from resizing cards, sparklines, or the arena above them. */
+.stat {
+  font-variant-numeric: tabular-nums;
+}
+.stat b {
+  line-height: 1.2;
+}
+.stat .stat-mass {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  height: 24px;
+  line-height: 24px;
+  white-space: nowrap;
+}
+.mass-label {
+  font-size: 12px;
+  color: #9eb69f;
+  flex: none;
+}
+.metric-value {
+  white-space: nowrap;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.stat-mass .metric-value {
+  font-size: clamp(15px, 4vw, 19px);
+}
+.stat-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 6px;
+  margin-top: 3px;
+}
+.stat-metric {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 14px;
+}
+.metric-label {
+  font-size: 10px;
+  color: #9eb69f;
+  white-space: nowrap;
+}
+.stat-metric .metric-value {
+  font-size: 12px;
+  line-height: 14px;
+  color: #cddacf;
+}
+.sparkval {
+  height: 16px;
+  line-height: 16px;
+  white-space: nowrap;
+  gap: 2px;
+}
+.switches {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  line-height: 16px;
+  margin-top: 3px;
+  color: #9eb69f;
+  white-space: nowrap;
+}
+.models {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 6px;
+  font-size: 11px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+.models span {
+  min-width: 0;
+}
+.trendbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+}
+#trendscale {
+  display: grid;
+  grid-template-rows: repeat(2, 15px);
+  line-height: 15px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.trendbar label {
+  white-space: nowrap;
+}
+.foot {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  line-height: 1.3;
+}
+.foot span {
+  min-height: 2.6em;
+}
+#leader {
+  text-align: right;
+}
+@media (max-width: 950px) {
+  .stat b {
+    min-height: 2.4em;
+  }
+}
+@media (max-width: 600px) {
+  .stat .stat-mass {
+    gap: 3px;
+  }
+  .foot {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  #leader {
+    text-align: left;
+  }
+  .foot span {
+    min-height: 2.6em;
+  }
+  .trendbar {
+    font-size: 12px;
+  }
 }

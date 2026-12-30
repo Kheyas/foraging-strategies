@@ -674,6 +674,46 @@ function sampleHistory() {
   }
   nextHistory = t + 1;
 }
+// Compact display values keep cards stable; full precision remains in the accessible title.
+function metricValue(value, decimals = 0) {
+  const exact = value.toFixed(decimals),
+    abs = Math.abs(value);
+  let display = exact;
+  if (exact.length > 5) {
+    const unit =
+      abs >= 1e12 ? "T" : abs >= 1e9 ? "B" : abs >= 1e6 ? "M" : abs >= 1e3 ? "K" : "";
+    if (unit) {
+      const divisor = { T: 1e12, B: 1e9, M: 1e6, K: 1e3 }[unit];
+      display = (value / divisor).toFixed(1).replace(/\.0$/, "") + unit;
+    } else display = value.toFixed(1);
+    if (display.length > 6) display = value.toExponential(1);
+  }
+  return (
+    '<span class="metric-value" title="' +
+    exact +
+    '" aria-label="' +
+    exact +
+    '">' +
+    display +
+    "</span>"
+  );
+}
+function statMetric(label, value) {
+  return (
+    '<div class="stat-metric"><span class="metric-label">' +
+    label +
+    "</span>" +
+    metricValue(value) +
+    "</div>"
+  );
+}
+function adaptiveModels() {
+  return Array.from({ length: 4 }, (_, j) => {
+    const a = agents.find((a) => a.slot === 16 + j),
+      label = a ? ["Rule", "Table", "Linear", "Net"][a.brain] : "Waiting";
+    return '<span title="Slot ' + (j + 1) + ": " + label + '">' + label + "</span>";
+  }).join("");
+}
 function spark(h, i, scale) {
   const minT = histories[0][0]?.t ?? 0,
     maxT = Math.max(minT + 1, histories[0].at(-1)?.t ?? 0),
@@ -704,9 +744,9 @@ function spark(h, i, scale) {
     COLORS[i] +
     '"/></svg><div class="sparkval"><span>' +
     (h.length < 2 ? "Starting…" : Math.round(maxT - minT) + "s") +
-    "</span><span>" +
-    v.toFixed(metric === "mass" ? 0 : 2) +
-    "</span></div></div>"
+    "</span>" +
+    metricValue(v, metric === "mass" ? 0 : 2) +
+    "</div></div>"
   );
 }
 function renderStats() {
@@ -718,8 +758,11 @@ function renderStats() {
       metric === "mass"
         ? Math.max(30, Math.ceil(mx / 10) * 10)
         : Math.max(0.1, Math.ceil(mx * 10) / 10);
-  ui("trendscale").textContent =
-    "Last 120s · shared scale 0–" + scale + (metric === "mass" ? " mass" : " /s per agent");
+  ui("trendscale").innerHTML =
+    "<span>Last 120s &middot; shared scale</span><span>0&ndash;" +
+    metricValue(scale, metric === "mass" ? 0 : 1) +
+    (metric === "mass" ? " mass" : " /s per agent") +
+    "</span>";
   ui("legend").innerHTML = TYPES.map(
     (n, i) =>
       '<div class="stat"><b><span class="dot" style="background:' +
@@ -728,28 +771,21 @@ function renderStats() {
       n +
       '</b><div class="def">' +
       DEFINITIONS[i] +
-      "</div><strong>" +
-      masses[i].toFixed(0) +
-      ' <span style="font-size:12px;color:#9eb69f">mass</span></strong>' +
+      '</div><strong class="stat-mass">' +
+      metricValue(masses[i]) +
+      ' <span class="mass-label">mass</span></strong>' +
       spark(histories[i], i, scale) +
-      '<div class="cost">' +
-      stats[i].food +
-      " food · " +
-      stats[i].cost.toFixed(0) +
-      ' cost</div><div class="cost">' +
-      stats[i].respawns +
-      " respawns" +
-      (pendingRespawns.some((a) => a.type === i)
-        ? " · " + pendingRespawns.filter((a) => a.type === i).length + " waiting"
-        : "") +
-      (i === 4 ? " · " + stats[i].sw + " switches" : "") +
+      '<div class="stat-meta">' +
+      statMetric("Food", stats[i].food) +
+      statMetric("Cost", stats[i].cost) +
+      statMetric("Respawns", stats[i].respawns) +
+      statMetric("Waiting", pendingRespawns.filter((a) => a.type === i).length) +
       "</div>" +
       (i === 4
-        ? '<div class="models">' +
-          agents
-            .filter((a) => a.type === 4)
-            .map((a) => ["Rule", "Table", "Linear", "Net"][a.brain])
-            .join(" · ") +
+        ? '<div class="switches"> <span>Switches</span>' +
+          metricValue(stats[i].sw) +
+          '</div><div class="models" aria-label="Adaptive cohort models">' +
+          adaptiveModels() +
           "</div>"
         : "") +
       "</div>",
