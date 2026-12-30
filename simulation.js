@@ -78,7 +78,9 @@ const SEASON_LENGTH = 40,
 function seasonIndex() {
   return mode ? Math.floor(Math.max(0, t - seasonStart) / SEASON_LENGTH) % 4 : 0;
 }
-function pellet() {
+const PLANT_RADIUS = 2.4,
+  MAX_PLANT_ATTEMPTS = 24;
+function pelletCandidate() {
   let x,
     y,
     k = 0;
@@ -94,6 +96,43 @@ function pellet() {
     k = rnd() < 0.5 ? 0 : 1;
   }
   return { x, y, m: rr(0.8, 2.1), k };
+}
+// Sample the current season's distribution, but never spawn food beneath a living blob.
+function plantSpawnBlockers() {
+  return agents.concat(player ? [player] : []).map((a) => ({
+    x: a.x,
+    y: a.y,
+    reach: radius(a) + PLANT_RADIUS,
+  }));
+}
+function coversArena(blockers) {
+  return blockers.some(
+    (b) =>
+      Math.hypot(
+        Math.max(Math.abs(b.x), Math.abs(W - b.x)),
+        Math.max(Math.abs(b.y), Math.abs(H - b.y)),
+      ) <= b.reach,
+  );
+}
+function pellet(blockers = plantSpawnBlockers()) {
+  if (coversArena(blockers)) return null;
+  for (let attempt = 0; attempt < MAX_PLANT_ATTEMPTS; attempt++) {
+    const f = pelletCandidate();
+    if (blockers.every((b) => (f.x - b.x) ** 2 + (f.y - b.y) ** 2 >= b.reach ** 2))
+      return f;
+  }
+  // When open space is scarce, skip this spawn rather than retry indefinitely.
+  return null;
+}
+function seedFood(count) {
+  const blockers = plantSpawnBlockers(),
+    plants = [];
+  if (coversArena(blockers)) return plants;
+  for (let i = 0; i < count; i++) {
+    const f = pellet(blockers);
+    if (f) plants.push(f);
+  }
+  return plants;
 }
 function nutrition(f) {
   if (!mode) return f.m;
@@ -139,10 +178,10 @@ function reset() {
   histories = TYPES.map(() => []);
   nextHistory = 0;
   agents = [];
-  food = Array.from({ length: 220 }, pellet);
-  for (let i = 0; i < 5; i++) for (let j = 0; j < 4; j++) agents.push(make(i));
   player = null;
   target = null;
+  for (let i = 0; i < 5; i++) for (let j = 0; j < 4; j++) agents.push(make(i));
+  food = seedFood(220);
   ui("join").textContent = "Join arena";
   sampleHistory();
   renderStats();
@@ -307,7 +346,7 @@ function step(dt) {
   let prevSeason = seasonIndex();
   t += dt;
   if (mode && seasonIndex() !== prevSeason) {
-    food = Array.from({ length: 220 }, pellet);
+    food = seedFood(220);
     for (const a of agents) {
       a.think = 0;
       a.previous = null;
@@ -316,7 +355,10 @@ function step(dt) {
   }
   nextSpawn += dt * 24;
   while (nextSpawn >= 1) {
-    if (food.length < 270) food.push(pellet());
+    if (food.length < 270) {
+      const f = pellet();
+      if (f) food.push(f);
+    }
     nextSpawn--;
   }
   const all = agents.concat(player ? [player] : []);
@@ -442,7 +484,7 @@ function draw() {
   for (const f of food) {
     ctx.fillStyle = mode ? (f.k === 1 ? "#77c5e0" : "#e4be71") : "#86c576";
     ctx.beginPath();
-    ctx.arc(f.x, f.y, 2.4, 0, Math.PI * 2);
+    ctx.arc(f.x, f.y, PLANT_RADIUS, 0, Math.PI * 2);
     ctx.fill();
   }
   for (const a of agents.concat(player ? [player] : [])) {
@@ -640,7 +682,7 @@ ui("mode").onclick = () => {
   leadSince = t;
   lastLead = -1;
   ui("mode").className = "";
-  food = Array.from({ length: 220 }, pellet);
+  food = seedFood(220);
   for (const a of agents) {
     a.think = 0;
     a.previous = null;
