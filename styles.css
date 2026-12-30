@@ -530,3 +530,143 @@ p {
 .godmode[aria-pressed="true"] .godmode-label {
   visibility: visible;
 }
+
+/* Strategy cards: primary mass, compact graph, and secondary details on demand. */
+.legend {
+  gap: 8px;
+}
+.stat {
+  position: relative;
+  display: grid;
+  grid-template-rows: 32px 32px 32px 54px;
+  gap: 4px;
+  padding: 12px;
+  align-items: start;
+  background: #1a2920;
+  border-color: #354b3c;
+}
+.stat b {
+  font-size: 13px;
+  line-height: 16px;
+  min-height: 0;
+  padding-right: 24px;
+}
+.stat .stat-mass {
+  margin: 0;
+  height: 32px;
+  line-height: 32px;
+  gap: 4px;
+}
+.stat-mass .metric-value {
+  font-size: 26px;
+  color: var(--cohort);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stat .mass-label {
+  font-size: 11px;
+  color: #a7b9aa;
+}
+.stat .def {
+  font-size: 12px;
+  line-height: 16px;
+  margin: 0;
+  min-height: 0;
+  color: #a7b9aa;
+}
+.stat .sparkwrap {
+  margin: 0;
+  border-top: 1px solid #354b3c;
+}
+.stat .spark {
+  height: 32px;
+  margin: 5px 0 1px;
+}
+.stat .sparkval {
+  font-size: 10px;
+  color: #8da58e;
+}
+.sparkval.is-mass .metric-value {
+  visibility: hidden;
+}
+.stat-detail-toggle {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  min-height: 24px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #a7b9aa;
+  line-height: 24px;
+  font-size: 16px;
+  border-radius: 4px;
+}
+.stat-detail-toggle:hover,
+.stat-detail-toggle[aria-expanded="true"] {
+  background: #354b3c;
+  color: #eef6eb;
+}
+.stat-details-panel {
+  position: absolute;
+  z-index: 5;
+  right: 8px;
+  top: 36px;
+  width: min(180px, calc(100% - 16px));
+  padding: 10px;
+  background: #121d16;
+  border: 1px solid #405846;
+  border-radius: 8px;
+  box-shadow: 0 6px 18px #0009;
+}
+.stat-details-panel[hidden] {
+  display: none;
+}
+.stat-details-panel > strong {
+  font-size: 11px;
+  color: #b9c9b9;
+  height: auto;
+  line-height: 16px;
+  margin: 0 0 6px;
+}
+.stat-details-panel .stat-meta {
+  gap: 6px;
+}
+.stat-details-panel .metric-label {
+  font-size: 11px;
+}
+.stat-details-panel .metric-value {
+  font-size: 13px;
+}
+@media (max-width: 600px) {
+  .legend {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .stat {
+    padding: 10px;
+    grid-template-rows: 32px 32px 32px 54px;
+  }
+  .stat b {
+    font-size: 13px;
+  }
+  .stat .stat-mass .metric-value {
+    font-size: clamp(20px, 7vw, 25px);
+  }
+  .stat-details-panel .metric-label {
+    font-size: 10px;
+  }
+}
+
+@media (max-width: 360px) {
+  .trendbar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .trendbar label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+}

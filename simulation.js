@@ -7,11 +7,11 @@ const W = 1000,
   FEES = [0.1, 0.2, 0.42, 0.84],
   SEASON_FEE = 0.1;
 const DEFINITIONS = [
-  "Uses fixed scoring rules.",
-  "Remembers outcomes for similar situations.",
-  "Learns weighted combinations of inputs.",
-  "Learns nonlinear patterns through feedback.",
-  "Switches models based on recent growth.",
+  "Predefined scoring.",
+  "Remembers similar outcomes.",
+  "Learns weighted inputs.",
+  "Learns nonlinear patterns.",
+  "Switches inference levels.",
 ];
 const clamp = (v, l, h) => Math.max(l, Math.min(h, v)),
   D = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -24,6 +24,7 @@ const rr = (a, b) => a + (b - a) * rnd();
 let histories = [],
   nextHistory = 0,
   metric = "mass",
+  openDetailsIndex = null,
   agents = [],
   pendingRespawns = [],
   food = [],
@@ -215,6 +216,7 @@ function reset() {
   clearAbsorptionVisuals();
   resetFieldRendering();
   godMode = false;
+  openDetailsIndex = null;
   refreshGodMode();
   seed = 20261230;
   t = 0;
@@ -1098,7 +1100,9 @@ function spark(h, i, scale) {
     cy +
     '" r="1.6" fill="' +
     COLORS[i] +
-    '"/></svg><div class="sparkval"><span>' +
+    '"/></svg><div class="sparkval' +
+    (metric === "mass" ? " is-mass" : "") +
+    '"><span>' +
     (h.length < 2 ? "Starting…" : Math.round(maxT - minT) + "s") +
     "</span>" +
     metricValue(v, metric === "mass" ? 0 : 2) +
@@ -1119,18 +1123,40 @@ function renderStats() {
     metricValue(scale, metric === "mass" ? 0 : 1) +
     (metric === "mass" ? " mass" : " /s per agent") +
     "</span>";
-  ui("legend").innerHTML = TYPES.map(
-    (n, i) =>
-      '<div class="stat"><b><span class="dot" style="background:' +
+  const focusedDetails = document.activeElement?.dataset?.strategy;
+  ui("legend").innerHTML = TYPES.map((n, i) => {
+    const expanded = openDetailsIndex === i;
+    return (
+      '<div class="stat" style="--cohort:' +
+      COLORS[i] +
+      '"><b><span class="dot" style="background:' +
       COLORS[i] +
       '"></span>' +
       n +
-      '</b><div class="def">' +
-      DEFINITIONS[i] +
-      '</div><strong class="stat-mass">' +
+      "</b>" +
+      '<strong class="stat-mass">' +
       metricValue(masses[i]) +
       ' <span class="mass-label">mass</span></strong>' +
+      '<div class="def">' +
+      DEFINITIONS[i] +
+      "</div>" +
       spark(histories[i], i, scale) +
+      '<button type="button" class="stat-detail-toggle" data-strategy="' +
+      i +
+      '" aria-label="Details for ' +
+      n +
+      '" title="Strategy details" aria-controls="strategy-details-' +
+      i +
+      '" aria-expanded="' +
+      expanded +
+      '">&#8943;</button>' +
+      '<div class="stat-details-panel" id="strategy-details-' +
+      i +
+      '" role="region" aria-label="' +
+      n +
+      ' details"' +
+      (expanded ? "" : " hidden") +
+      "><strong>Strategy details</strong>" +
       '<div class="stat-meta">' +
       statMetric("Food", stats[i].food) +
       statMetric("Cost", stats[i].cost) +
@@ -1138,14 +1164,20 @@ function renderStats() {
       statMetric("Waiting", pendingRespawns.filter((a) => a.type === i).length) +
       "</div>" +
       (i === 4
-        ? '<div class="switches"> <span>Switches</span>' +
+        ? '<div class="switches"><span>Switches</span>' +
           metricValue(stats[i].sw) +
           '</div><div class="models" aria-label="Adaptive cohort models">' +
           adaptiveModels() +
           "</div>"
         : "") +
-      "</div>",
-  ).join("");
+      "</div></div>"
+    );
+  }).join("");
+  // Preserve native button focus across the live statistics refresh.
+  if (focusedDetails !== undefined)
+    ui("legend")
+      .querySelector?.('[data-strategy="' + focusedDetails + '"]')
+      ?.focus({ preventScroll: true });
   const top = masses.indexOf(Math.max(...masses));
   if (top !== lastLead) {
     lastLead = top;
@@ -1182,6 +1214,34 @@ function renderStats() {
     Math.floor(t) +
     "s";
 }
+function setOpenDetails(index, restoreFocus = false) {
+  openDetailsIndex = index;
+  renderStats();
+  if (restoreFocus !== false)
+    ui("legend")
+      .querySelector?.('[data-strategy="' + restoreFocus + '"]')
+      ?.focus({ preventScroll: true });
+}
+ui("legend").addEventListener("click", (e) => {
+  const button = e.target.closest?.(".stat-detail-toggle");
+  if (!button) return;
+  const index = Number(button.dataset.strategy);
+  setOpenDetails(openDetailsIndex === index ? null : index, index);
+});
+document.addEventListener?.("click", (e) => {
+  if (
+    openDetailsIndex === null ||
+    e.target.closest?.(".stat-detail-toggle,.stat-details-panel")
+  )
+    return;
+  setOpenDetails(null);
+});
+document.addEventListener?.("keydown", (e) => {
+  if (e.key !== "Escape" || openDetailsIndex === null) return;
+  e.preventDefault();
+  const previous = openDetailsIndex;
+  setOpenDetails(null, previous);
+});
 ui("godmode").onclick = () => {
   godMode = !godMode;
   refreshGodMode();
