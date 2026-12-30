@@ -1,87 +1,123 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Foraging Strategies</title>
-<style>
-*{box-sizing:border-box}html,body{margin:0;background:#101713;color:#eef6eb;font:16px system-ui,sans-serif}body{min-height:100dvh;padding:14px;display:grid;place-items:center}main{width:min(1120px,100%);display:grid;gap:12px}.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}h1{font-size:clamp(23px,3vw,34px);line-height:1;margin:0;letter-spacing:-.04em}small{color:#a7b9aa;font-size:13px}button{background:#26382d;color:#eef6eb;border:1px solid #405846;border-radius:10px;padding:10px 13px;font:600 14px system-ui;cursor:pointer;min-height:42px}button:focus-visible{outline:2px solid #f8d477}button.primary{background:#c1ee91;color:#172514;border-color:#c1ee91}.controls{display:flex;flex-wrap:wrap;gap:6px}.arena{position:relative;overflow:hidden;border-radius:16px;border:1px solid #35503d;background:#131f17;box-shadow:0 12px 30px #0005}canvas{display:block;width:100%;height:auto;aspect-ratio:1000/600;touch-action:none}.overlay{position:absolute;top:10px;left:10px;border:1px solid #405846;padding:6px 10px;border-radius:8px;background:#101713db;font-size:13px;pointer-events:none}.legend{display:grid;grid-template-columns:repeat(5,1fr);gap:7px}.stat{background:#1b2a20;border:1px solid #354b3c;border-radius:10px;padding:10px;min-width:0}.stat b{display:block;white-space:normal;font-size:14px}.stat strong{font-size:19px;display:block;margin:4px 0}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px}.foot{display:flex;gap:12px;justify-content:space-between;flex-wrap:wrap;font-size:14px;color:#b9c9b9}details{font-size:14px;color:#b9c9b9;border-top:1px solid #2d4033;padding-top:8px}summary{cursor:pointer}p{margin:.5em 0;line-height:1.55}.cost{font-size:12px;color:#9eb69f}@media(max-width:600px){body{padding:10px;place-items:start center}.legend{grid-template-columns:repeat(3,1fr)}.stat{padding:8px}.controls{width:100%}.controls button{flex:1;padding:8px}.arena canvas{aspect-ratio:1000/700}.foot{font-size:13px}}
-.trendbar{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;font-size:13px;color:#a7b9aa}.trendbar select{background:#26382d;color:#eef6eb;border:1px solid #405846;border-radius:8px;padding:7px;font:600 13px system-ui}.spark{display:block;width:100%;height:34px;margin:6px 0 2px;overflow:visible}.sparkwrap{border-top:1px solid #354b3c;margin-top:8px}.sparkval{font-size:12px;color:#b9c9b9;display:flex;justify-content:space-between}.def{font-size:13px;line-height:1.35;min-height:2.7em;margin:4px 0;color:#b9c9b9}.models{font-size:12px;color:#bbdda1;white-space:normal}.speedcontrol{display:flex;align-items:center;gap:4px;background:#1b2a20;border:1px solid #354b3c;border-radius:10px;padding:3px}.speedcontrol button{min-width:36px;font-size:19px;padding:3px 8px;min-height:34px}.speedcontrol button:disabled{opacity:.35;cursor:default}.speedcontrol span{font-size:14px;font-weight:650;min-width:42px;text-align:center;white-space:nowrap}@media(max-width:600px){.controls .speedcontrol{flex:1}.controls .speedcontrol button{flex:1}}.seasonbadge{position:absolute;top:10px;right:10px;border:1px solid #405846;border-radius:8px;background:#101713e8;padding:6px 10px;text-align:right;font-size:13px;pointer-events:none;color:#c1ee91}.seasonbadge small{display:block;color:#bbcbb9;font-size:12px}@media(max-width:600px){.seasonbadge{top:40px;right:7px}.seasonbadge small{font-size:11px}}.experiment-nudge{background:#c1ee91;color:#172514;border-color:#c1ee91;box-shadow:0 0 0 2px #c1ee9133}.experiment-nudge:focus-visible{outline:2px solid #fff}.speedreadout{display:flex;flex-direction:column;align-items:center;min-width:42px}.speedreadout small{font-size:10px;font-weight:600;color:#f2c56b}.speedreadout small:empty{visibility:hidden}.version{font-size:11px;color:#839688;white-space:nowrap;font-variant-numeric:tabular-nums}.controls .speedcontrol{flex:0 0 auto}.controls .speedcontrol button{flex:0 0 36px;width:36px;height:34px;min-width:36px;max-width:36px;padding:3px 4px}.speedcontrol .speedreadout{flex:0 0 76px;width:76px;min-width:76px;max-width:76px;height:34px;justify-content:center;line-height:1;font-variant-numeric:tabular-nums}.speedreadout #speedlabel,.speedreadout #speedstate{display:block;width:100%;height:14px;line-height:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;text-align:center}.speedreadout #speedstate{height:12px;line-height:12px}.speedreadout #speedstate:empty{visibility:hidden}.source{display:inline-flex;vertical-align:middle;align-items:center;justify-content:center;width:24px;height:24px;margin-left:2px;color:#9eb69f;border-radius:4px}.source:hover,.source:focus-visible{color:#c1ee91}</style></head><body><main>
-<header class="bar"><div><h1>Foraging Strategies</h1><small>Same arena. Different inference.<span class="version" aria-label="Version 0.10.5"> · v0.10.5</span> <a class="source" href="https://github.com/Kheyas/foraging-strategies" target="_blank" rel="noopener noreferrer" aria-label="Source code on GitHub (opens in a new tab)" title="Source code on GitHub"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.01.08-2.11 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.91.08 2.11.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg></a></small></div><div class="controls"><div class="speedcontrol" role="group" aria-label="Simulation speed"><button id="slower" aria-label="Halve speed">−</button><span class="speedreadout"><span id="speedlabel" aria-live="polite">1×</span><small id="speedstate" aria-live="polite"></small></span><button id="faster" aria-label="Double speed">+</button></div><button id="mode">Try seasons</button><button id="pause">Pause</button><button id="reset">Reset</button><button id="join" class="primary">Join arena</button></div></header>
-<section class="arena"><canvas id="arena" width="1000" height="600" aria-label="Foraging simulation arena"></canvas><div class="overlay" id="status">Watching · 0s</div><div class="seasonbadge" id="seasonbadge"></div></section>
-<div class="trendbar"><span id="trendscale">Live trends · last 120s · shared scale</span><label>Metric <select id="metric"><option value="mass">Mean mass</option><option value="food">Food / second</option><option value="cost">Inference cost / second</option></select></label></div>
-<section class="legend" id="legend" aria-label="Inference method statistics"></section>
-<div class="foot"><span id="hint">Watch inference methods compete. Join to steer with mouse or touch.</span><span id="leader"></span></div>
-<details><summary>What is being tested?</summary><p><b>Same problem, different inference.</b> Every agent observes nearby food and competitors and scores the same eight movement directions. Fixed rules score features directly; Lookup learns average rewards for discretized feature combinations; Linear regression learns a weighted prediction; Neural net learns a nonlinear prediction through backpropagation. Adaptive agents switch models when recent reward changes.</p><p>All use the same action and perception interface. Stable uses tiered illustrative mass costs; Seasons uses equal costs (0.10 mass per simulated second) to compare inference methods independently of the fee assumptions. Seasons change the underlying reward structure: uniform food, recurring patches, a nutrient gradient, then a color-by-climate interaction. Stable mode preserves the uniform baseline; Try seasons changes the world when you choose. This is an experimental sketch, not a controlled benchmark. Local human play only; no LLM or networked multiplayer.</p><p>Original idea: <a style="color:#c1ee91" href="https://www.instagram.com/reel/Df1-fY6vH09/" target="_blank" rel="noopener">intelligence gradient reel</a>.</p></details>
-</main><script>
-"use strict";
-const W=1000,H=600, TYPES=['Fixed rule','Lookup','Linear regression','Neural net','Adaptive'], COLORS=['#f2c56b','#6fcee1','#c4a4fd','#f48c8a','#c1ee91'], FEES=[.10,.20,.42,.84], SEASON_FEE=.10;
-const DEFINITIONS=['Uses fixed scoring rules.','Remembers outcomes for similar situations.','Learns weighted combinations of inputs.','Learns nonlinear patterns through feedback.','Switches models based on recent growth.'];
-const clamp=(v,l,h)=>Math.max(l,Math.min(h,v)), D=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
-let seed=20261230;function rnd(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}const rr=(a,b)=>a+(b-a)*rnd();
-let histories=[],nextHistory=0,metric='mass',agents=[],food=[],stats=[],t=0,mode=0,seasonStart=0,paused=false,player=null,target=null,nextSpawn=0,nextStats=0,hot=[{x:250,y:180},{x:750,y:430}];
-const canvas=document.getElementById('arena'),ctx=canvas.getContext('2d'), ui=id=>document.getElementById(id);
-function make(type){const a={type,x:rr(35,W-35),y:rr(35,H-35),mass:24,heading:rr(0,Math.PI*2),vx:0,vy:0,brain:type===4?2:type,think:0,tx:0,ty:0,lastEval:t,m0:24,food0:0,eaten:0,age:0,models:newModels(),previous:null};return a}
-let leadSince=0,lastLead=-1;const SEASON_LENGTH=40, SEASONS=[
- {name:'Spring',subtitle:'Abundant, uniform nutrition',bg:'#142619'},
- {name:'Summer',subtitle:'Recurring food patches',bg:'#26291a'},
- {name:'Autumn',subtitle:'Nutrition gradient',bg:'#2a2119'},
- {name:'Winter',subtitle:'Color × local climate',bg:'#182433'}
-];
-function seasonIndex(){return mode?Math.floor(Math.max(0,t-seasonStart)/SEASON_LENGTH)%4:0}
-function pellet(){let x,y,k=0;const se=seasonIndex();if(mode&&se===1&&rnd()<.84){let h=hot[Math.floor(rnd()*hot.length)];x=clamp(h.x+(rnd()+rnd()-1)*125,13,W-13);y=clamp(h.y+(rnd()+rnd()-1)*125,13,H-13);k=h.x<W/2?0:1}else{x=rr(13,W-13);y=rr(13,H-13);k=rnd()<.5?0:1}return{x,y,m:rr(.8,2.1),k}}
-function nutrition(f){if(!mode)return f.m;switch(seasonIndex()){case 0:return f.m;case 1:return f.m*(f.k===0?1.6:.3);case 2:return f.m*(.25+2*f.x/W);case 3:return f.m*(((f.x>=W/2)===(f.k===1))?2.45:-1.25);default:return f.m}}
-function refreshSeason(){let display=mode?SEASONS[seasonIndex()]:null;ui('mode').textContent=mode?'Return to stable':'Try seasons';ui('seasonbadge').innerHTML=display?display.name+' · '+Math.ceil(SEASON_LENGTH-((t-seasonStart)%SEASON_LENGTH))+'s<small>'+display.subtitle+' · equal fees'+'</small>':'Stable<small>Uniform nutrition · tiered fees</small>';}
-function reset(){seed=20261230;t=0;seasonStart=0;leadSince=0;lastLead=-1;nextSpawn=0;nextStats=0;hot=[{x:250,y:180},{x:750,y:430}];stats=TYPES.map(()=>({food:0,cost:0,deaths:0,sw:0}));histories=TYPES.map(()=>[]);nextHistory=0;agents=[];food=Array.from({length:220},pellet);for(let i=0;i<5;i++)for(let j=0;j<4;j++)agents.push(make(i));player=null;target=null;ui('join').textContent='Join arena';sampleHistory();renderStats();draw()}
-function radius(a){return 6+Math.sqrt(Math.max(0,a.mass))*1.65}
-function moveSpeed(m){return 92/(1+Math.sqrt(Math.max(0,m))/14)}
-const ABSORB_AREA=.70, MASS_RATIO=1.10;
-function overlapFraction(big,small){const R=radius(big),r=radius(small),d=D(big,small);if(d>=R+r)return 0;if(d<=R-r)return 1;if(d<=Math.abs(R-r))return Math.min(1,R*R/(r*r));const c1=clamp((d*d+r*r-R*R)/(2*d*r),-1,1),c2=clamp((d*d+R*R-r*r)/(2*d*R),-1,1);const radical=Math.max(0,(-d+r+R)*(d+r-R)*(d-r+R)*(d+r+R));return clamp((r*r*Math.acos(c1)+R*R*Math.acos(c2)-.5*Math.sqrt(radical))/(Math.PI*r*r),0,1)}
-function canAbsorb(big,small){return big.mass>=small.mass*MASS_RATIO&&overlapFraction(big,small)>=ABSORB_AREA}
-
-function bin(x,y){return clamp(Math.floor(x/W*6),0,5)+6*clamp(Math.floor(y/H*4),0,3)}
-// Each architecture scores candidates from exactly the same six features.
-const PRIOR=[0,2.1,-3.3,1.3,-1.7,.25,0,0,0,0,0,0];
-const DOT=(w,x)=>w.reduce((s,v,i)=>s+v*x[i],0);
-function newModels(){return{table:Object.create(null),w:PRIOR.slice(),h:Array.from({length:6},()=>Array.from({length:PRIOR.length},()=>rr(-.45,.45))),out:Array.from({length:6},()=>rr(-.1,.1)),bias:0}}
-function key(x){return [x[1]>.3?1:0,x[2]>.2?1:0,x[3]>.3?1:0,x[4]>.3?1:0,x[6]>.5?1:0,Math.min(2,Math.floor(x[7]*3)),x[8],x[9],x[10],x[11]].join('')}
-function predict(m,kind,x){let prior=DOT(PRIOR,x);if(kind===0)return prior;if(kind===1){const cell=m.table[key(x)];return cell?(.65*cell.mean+.35*prior):prior}if(kind===2)return DOT(m.w,x);return prior+m.bias+DOT(m.out,m.h.map(w=>Math.tanh(DOT(w,x))))}
-function learn(m,kind,x,y){if(kind===1){let k=key(x),q=m.table[k]??={mean:DOT(PRIOR,x),n:0};q.mean+=(y-q.mean)/Math.min(++q.n+2,18)}else if(kind===2){let e=clamp(y-DOT(m.w,x),-5,5);m.w=m.w.map((v,i)=>clamp(v+.035*e*x[i],-10,10))}else if(kind===3){let h=m.h.map(w=>Math.tanh(DOT(w,x))),e=clamp(y-predict(m,kind,x),-5,5),out=m.out.slice();m.bias=clamp(m.bias+.018*e,-5,5);for(let i=0;i<6;i++){m.out[i]=clamp(m.out[i]+.024*e*h[i],-6,6);for(let j=0;j<x.length;j++)m.h[i][j]=clamp(m.h[i][j]+.012*e*out[i]*(1-h[i]*h[i])*x[j],-5,5)}}}
-function decide(a){const vis=160, near=food.filter(f=>D(a,f)<vis), others=agents.concat(player?[player]:[]).filter(b=>b!==a&&D(a,b)<vis);if(a.previous){let y=clamp(a.mass-a.previous.mass,-6,8);learn(a.models,a.previous.kind,a.previous.x,y)}let candidates=[];
-for(let i=0;i<8;i++){let theta=i*Math.PI/4,dx=Math.cos(theta),dy=Math.sin(theta),x=a.x+dx*42,y=a.y+dy*42,nearFood=0,blueFood=0,danger=0,prey=0;for(const f of near){let d=Math.hypot(f.x-x,f.y-y);let visible=Math.max(0,1-d/100)*f.m/5;nearFood+=visible;if(f.k===1)blueFood+=visible}for(const b of others){let closeness=Math.max(0,1-Math.hypot(b.x-x,b.y-y)/110);if(b.mass>=a.mass*MASS_RATIO)danger=Math.max(danger,closeness);else if(a.mass>=b.mass*MASS_RATIO)prey=Math.max(prey,closeness)}let wall=1-clamp(Math.min(x,W-x,y,H-y)/65,0,1);const features=[1,clamp(nearFood,0,1),danger,prey,wall,(1+Math.cos(theta-a.heading))/2,nearFood>0?blueFood/nearFood:.5,clamp(x/W,0,1),mode&&seasonIndex()===0?1:0,mode&&seasonIndex()===1?1:0,mode&&seasonIndex()===2?1:0,mode&&seasonIndex()===3?1:0];candidates.push({theta,x:features,score:predict(a.models,a.brain,features)})}
-let choice=rnd()<.08?candidates[Math.floor(rnd()*8)]:candidates.reduce((b,c)=>c.score>b.score?c:b);a.heading=choice.theta;a.previous={kind:a.brain,x:choice.x,mass:a.mass};}
-function step(dt){let prevSeason=seasonIndex();t+=dt;if(mode&&seasonIndex()!==prevSeason){food=Array.from({length:220},pellet);for(const a of agents){a.think=0;a.previous=null;}refreshSeason()}nextSpawn+=dt*24;while(nextSpawn>=1){if(food.length<270)food.push(pellet());nextSpawn--}
-const all=agents.concat(player?[player]:[]);
-for(const a of all){a.age+=dt;if(a.type!==5){let s=stats[a.type];let fee=inferenceFee(a.brain)*dt;s.cost+=fee;a.mass-=fee;if(a.type===4&&t-a.lastEval>=9){const gain=a.mass-a.m0;let previous=a.brain;if(gain<1.2&&a.brain<3)a.brain++;else if(gain>9&&a.brain>0)a.brain--;if(previous!==a.brain)s.sw++;a.m0=a.mass;a.lastEval=t}a.think-=dt;if(a.think<=0){decide(a);a.think=brainInterval(a.brain)}}else if(target){const dis=D(a,target);if(dis>8)a.heading=Math.atan2(target.y-a.y,target.x-a.x)}
-let speed=moveSpeed(a.mass);if(a===player&&(!target||D(a,target)<8))speed=0;a.mass-=.16*dt;const r=radius(a);a.vx+=(Math.cos(a.heading)*speed-a.vx)*Math.min(1,dt*9);a.vy+=(Math.sin(a.heading)*speed-a.vy)*Math.min(1,dt*9);a.x=clamp(a.x+a.vx*dt,r,W-r);a.y=clamp(a.y+a.vy*dt,r,H-r);if(a.x<=r+.1||a.x>=W-r-.1||a.y<=r+.1||a.y>=H-r-.1){if(a.type!==5){a.think=0}}
-for(let i=food.length-1;i>=0;i--)if(D(a,food[i])<r+2){const f=food.splice(i,1)[0];a.mass+=nutrition(f);a.eaten++;if(a.type!==5){stats[a.type].food++;}}
-}
-const dead=new Set();for(let i=0;i<all.length;i++)for(let j=i+1;j<all.length;j++){let a=all[i],b=all[j];if(dead.has(a)||dead.has(b))continue;let big=a.mass>b.mass?a:b,small=big===a?b:a;if(canAbsorb(big,small)){big.mass+=small.mass*.65;dead.add(small)}}
-for(const a of all)if(a.mass<=6)dead.add(a);for(const a of dead){if(a===player){player=null;target=null;ui('join').textContent='Rejoin arena';ui('hint').textContent='You were absorbed. Rejoin whenever you want.'}else{stats[a.type].deaths++;const i=agents.indexOf(a);if(i>=0){if(a.previous)learn(a.models,a.previous.kind,a.previous.x,-6);const next=make(a.type);next.models=a.models;next.brain=a.brain;agents[i]=next}}}
-}
-function inferenceFee(brain){return mode?SEASON_FEE:FEES[brain]}
-function brainInterval(b){return .55}
-function draw(){ctx.fillStyle=mode?SEASONS[seasonIndex()].bg:'#132119';ctx.fillRect(0,0,W,H);ctx.strokeStyle='#203427';ctx.lineWidth=1;for(let i=0;i<W;i+=40){ctx.beginPath();ctx.moveTo(i,0);ctx.lineTo(i,H);ctx.stroke()}for(let i=0;i<H;i+=40){ctx.beginPath();ctx.moveTo(0,i);ctx.lineTo(W,i);ctx.stroke()}
-if(mode&&seasonIndex()===1)for(const h of hot){let g=ctx.createRadialGradient(h.x,h.y,0,h.x,h.y,140);g.addColorStop(0,'#506c272c');g.addColorStop(1,'#506c2700');ctx.fillStyle=g;ctx.fillRect(h.x-140,h.y-140,280,280)}
-if(mode&&seasonIndex()>=2){let gradient=ctx.createLinearGradient(0,0,W,0);gradient.addColorStop(0,'#2a638c30');gradient.addColorStop(1,'#be6d382e');ctx.fillStyle=gradient;ctx.fillRect(0,0,W,H)}
-for(const f of food){ctx.fillStyle=mode?(f.k===1?'#77c5e0':'#e4be71'):'#86c576';ctx.beginPath();ctx.arc(f.x,f.y,2.4,0,Math.PI*2);ctx.fill()}
-for(const a of agents.concat(player?[player]:[])){let r=radius(a),color=a.type===5?'#fff':COLORS[a.type];ctx.fillStyle=color;ctx.globalAlpha=.22;ctx.beginPath();ctx.arc(a.x,a.y,r+5,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;ctx.beginPath();ctx.arc(a.x,a.y,r,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();ctx.strokeStyle='#0c1910';ctx.lineWidth=2;ctx.stroke();ctx.fillStyle='#142019';ctx.font='bold 11px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(a.type===5?'YOU':a.type===4?'A'+['R','T','L','N'][a.brain]:['R','T','L','N'][a.brain],a.x,a.y);if(a.type===5){ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.beginPath();ctx.arc(a.x,a.y,r+6,0,Math.PI*2);ctx.stroke()}}
-}
-function groupMass(i){return agents.filter(a=>a.type===i).reduce((s,a)=>s+a.mass,0)/4}
-function sampleHistory(){if(t+1e-6<nextHistory)return;for(let i=0;i<5;i++){const h=histories[i],prev=h.at(-1),v=stats[i],dt=prev?Math.max(.001,t-prev.t):1;h.push({t,mass:groupMass(i),food:prev?(v.food-prev.totalFood)/dt/4:0,cost:prev?(v.cost-prev.totalCost)/dt/4:0,totalFood:v.food,totalCost:v.cost});if(h.length>121)h.shift()}nextHistory=t+1}
-function spark(h,i,scale){const minT=histories[0][0]?.t??0,maxT=Math.max(minT+1,histories[0].at(-1)?.t??0),points=h.map(p=>((p.t-minT)/(maxT-minT)*100).toFixed(2)+','+(31-clamp(p[metric]/scale,0,1)*29).toFixed(2)).join(' '),v=h.at(-1)?.[metric]??0;const [cx,cy]=(points.split(' ').at(-1)||'0,31').split(',');return '<div class="sparkwrap"><svg class="spark" viewBox="0 0 100 34" preserveAspectRatio="none" role="img" aria-label="'+TYPES[i]+' '+metric+' history"><path d="M0 31H100 M0 16H100" stroke="#354b3c" stroke-width=".6" vector-effect="non-scaling-stroke" fill="none"/><polyline points="'+points+'" fill="none" stroke="'+COLORS[i]+'" stroke-width="1.7" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/><circle cx="'+cx+'" cy="'+cy+'" r="1.6" fill="'+COLORS[i]+'"/></svg><div class="sparkval"><span>'+(h.length<2?'Starting…':Math.round(maxT-minT)+'s')+'</span><span>'+v.toFixed(metric==='mass'?0:2)+'</span></div></div>'}
-function renderStats(){refreshSeason();sampleHistory();let masses=TYPES.map((_,i)=>groupMass(i)),mx=Math.max(.1,...histories.flatMap(h=>h.map(p=>p[metric]))),scale=metric==='mass'?Math.max(30,Math.ceil(mx/10)*10):Math.max(.1,Math.ceil(mx*10)/10);ui('trendscale').textContent='Last 120s · shared scale 0–'+scale+(metric==='mass'?' mass':' /s per agent');ui('legend').innerHTML=TYPES.map((n,i)=>'<div class="stat"><b><span class="dot" style="background:'+COLORS[i]+'"></span>'+n+'</b><div class="def">'+DEFINITIONS[i]+'</div><strong>'+masses[i].toFixed(0)+' <span style="font-size:12px;color:#9eb69f">mass</span></strong>'+spark(histories[i],i,scale)+'<div class="cost">'+stats[i].food+' food · '+stats[i].cost.toFixed(0)+' cost</div><div class="cost">'+stats[i].deaths+' respawns'+(i===4?' · '+stats[i].sw+' switches':'')+'</div>'+(i===4?'<div class="models">'+agents.filter(a=>a.type===4).map(a=>['Rule','Table','Linear','Net'][a.brain]).join(' · ')+'</div>':'')+'</div>').join('');const top=masses.indexOf(Math.max(...masses));if(top!==lastLead){lastLead=top;leadSince=t}const nudge=!mode&&(t-seasonStart>=30||((top===0||top===2)&&t-leadSince>=12));ui('mode').className=nudge?'experiment-nudge':'';if(nudge)ui('seasonbadge').innerHTML='Stable<small>Ready to change the rules?</small>';let causes=[];if(t>=5){let v=stats[top];let all=stats.filter((_,i)=>i!==top);if(all.every(o=>v.cost<o.cost))causes.push('lowest thinking cost');if(all.every(o=>v.food>o.food))causes.push('most food');if(all.every(o=>v.deaths<o.deaths))causes.push('fewest respawns')}ui('leader').textContent='Leading: '+TYPES[top]+(t<5?' (too early to tell)':causes.length?' (likely: '+causes.slice(0,2).join(' + ')+')':' (largest mean mass; cause unclear)');ui('status').textContent=(paused?'Paused':player?'You · '+player.mass.toFixed(0)+' mass':'Watching')+' · '+Math.floor(t)+'s';}
-ui('metric').onchange=e=>{metric=e.target.value;renderStats()};
-function pointer(e){const r=canvas.getBoundingClientRect();target={x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height};}
-canvas.addEventListener('pointermove',pointer);canvas.addEventListener('pointerdown',e=>{pointer(e);if(player)canvas.setPointerCapture(e.pointerId)});
-ui('mode').onclick=()=>{mode=1-mode;seasonStart=t;leadSince=t;lastLead=-1;ui('mode').className='';food=Array.from({length:220},pellet);for(const a of agents){a.think=0;a.previous=null;}refreshSeason()};
-ui('pause').onclick=()=>{paused=!paused;ui('pause').textContent=paused?'Resume':'Pause';renderStats()};ui('reset').onclick=()=>reset();ui('join').onclick=()=>{if(player){player=null;target=null;ui('join').textContent='Join arena';ui('hint').textContent='Watch inference methods compete.'}else{player=make(5);player.brain=0;target={x:player.x,y:player.y};ui('join').textContent='Leave arena';ui('hint').textContent='Steer with mouse or touch. Consume food, flee bigger blobs.'}renderStats()};
-const FRAME_BUDGET=12,STEP_SECONDS=1/60,MAX_STEPS_PER_FRAME=4096,STEP_EPS=1e-9;let speed=1,deviceLimit=Infinity,measuredTime=0,measuredSim=0,achieved=null,last=0,acc=0;
-function canIncrease(){const next=speed*2;return Number.isFinite(next)&&next<=Number.MAX_SAFE_INTEGER&&next<=deviceLimit*2}
-function refreshSpeed(){ui('speedlabel').textContent=speed+'×';ui('slower').disabled=speed<=.125;ui('faster').disabled=!canIncrease();ui('faster').title=Number.isFinite(deviceLimit)&&speed>deviceLimit?'Maximum requested speed; Reset to measure again':Number.isFinite(deviceLimit)&&speed===deviceLimit?'Double once more; measured speed may be lower':canIncrease()?'Double speed':'Numeric speed limit';ui('speedstate').textContent=Number.isFinite(deviceLimit)&&speed>deviceLimit?(achieved===null?'Measuring…':achieved.toFixed(1)+'× actual'):''}
-function setSpeed(next){if(!Number.isFinite(next)||next>Number.MAX_SAFE_INTEGER||(next>speed&&next>deviceLimit*2))return;const previous=speed;speed=Math.max(.125,next);if(speed!==previous){acc=0;measuredTime=0;measuredSim=0;achieved=null}refreshSpeed()}
-function clearDeviceLimit(){deviceLimit=Infinity;acc=0;measuredTime=0;measuredSim=0;achieved=null;refreshSpeed()}
-ui('slower').onclick=()=>setSpeed(speed/2);ui('faster').onclick=()=>{if(canIncrease())setSpeed(speed*2)};ui('reset').onclick=()=>{clearDeviceLimit();reset()};setSpeed(1);
-function frame(ms){if(!last)last=ms;let delta=Math.max(0,Math.min(.1,(ms-last)/1000));last=ms;
-if(!paused&&delta>0){const requested=acc+delta*speed,cap=Math.min(120,Math.max(.4,speed*.1));acc=Math.min(cap,requested);const begin=performance.now(),before=t;let steps=0;while(acc+STEP_EPS>=STEP_SECONDS&&steps<MAX_STEPS_PER_FRAME&&(steps===0||performance.now()-begin<FRAME_BUDGET)){step(STEP_SECONDS);acc=Math.max(0,acc-STEP_SECONDS);steps++}
-const overrun=requested>cap+.001||acc+STEP_EPS>=STEP_SECONDS||performance.now()-begin>FRAME_BUDGET;if(overrun&&!Number.isFinite(deviceLimit))deviceLimit=speed;
-measuredTime+=delta;measuredSim+=t-before;if(measuredTime>=.5){achieved=measuredSim/measuredTime;measuredTime=0;measuredSim=0}
-refreshSpeed();if(t>=nextStats){renderStats();nextStats=t+.5}}draw();requestAnimationFrame(frame)}
-reset();requestAnimationFrame(frame);
-</script></body></html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <title>Foraging Strategies</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main>
+      <header class="bar">
+        <div>
+          <h1>Foraging Strategies</h1>
+          <small>
+            Same arena. Different inference.
+            <span class="version" aria-label="Version 0.11.0">· v0.11.0</span>
+            <a
+              class="source"
+              href="https://github.com/Kheyas/foraging-strategies"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Source code on GitHub (opens in a new tab)"
+              title="Source code on GitHub"
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 16 16"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <path
+                  d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.01.08-2.11 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.91.08 2.11.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"
+                />
+              </svg>
+            </a>
+          </small>
+        </div>
+        <div class="controls">
+          <div class="speedcontrol" role="group" aria-label="Simulation speed">
+            <button id="slower" aria-label="Halve speed">−</button>
+            <span class="speedreadout">
+              <span id="speedlabel" aria-live="polite">1×</span>
+              <small id="speedstate" aria-live="polite"></small>
+            </span>
+            <button id="faster" aria-label="Double speed">+</button>
+          </div>
+          <button id="mode">Try seasons</button>
+          <button id="pause">Pause</button>
+          <button id="reset">Reset</button>
+          <button id="join" class="primary">Join arena</button>
+        </div>
+      </header>
+      <section class="arena">
+        <canvas
+          id="arena"
+          width="1000"
+          height="600"
+          aria-label="Foraging simulation arena"
+        ></canvas>
+        <div class="overlay" id="status">Watching · 0s</div>
+        <div class="seasonbadge" id="seasonbadge"></div>
+      </section>
+      <div class="trendbar">
+        <span id="trendscale">Live trends · last 120s · shared scale</span>
+        <label>
+          Metric
+          <select id="metric">
+            <option value="mass">Mean mass</option>
+            <option value="food">Food / second</option>
+            <option value="cost">Inference cost / second</option>
+          </select>
+        </label>
+      </div>
+      <section
+        class="legend"
+        id="legend"
+        aria-label="Inference method statistics"
+      ></section>
+      <div class="foot">
+        <span id="hint">
+          Watch inference methods compete. Join to steer with mouse or touch.
+        </span>
+        <span id="leader"></span>
+      </div>
+      <details>
+        <summary>What is being tested?</summary>
+        <p>
+          <b>Same problem, different inference.</b>
+          Every agent observes nearby food and competitors and scores the same eight
+          movement directions. Fixed rules score features directly; Lookup learns average
+          rewards for discretized feature combinations; Linear regression learns a weighted
+          prediction; Neural net learns a nonlinear prediction through backpropagation.
+          Adaptive agents switch models when recent reward changes.
+        </p>
+        <p>
+          All use the same action and perception interface. Stable uses tiered illustrative
+          mass costs; Seasons uses equal costs (0.10 mass per simulated second) to compare
+          inference methods independently of the fee assumptions. Seasons change the
+          underlying reward structure: uniform food, recurring patches, a nutrient gradient,
+          then a color-by-climate interaction. Stable mode preserves the uniform baseline;
+          Try seasons changes the world when you choose. This is an experimental sketch, not
+          a controlled benchmark. Local human play only; no LLM or networked multiplayer.
+        </p>
+        <p>
+          Original idea:
+          <a
+            style="color: #c1ee91"
+            href="https://www.instagram.com/reel/Df1-fY6vH09/"
+            target="_blank"
+            rel="noopener"
+          >
+            intelligence gradient reel
+          </a>.
+        </p>
+      </details>
+    </main>
+    <script src="simulation.js"></script>
+  </body>
+</html>

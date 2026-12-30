@@ -1,0 +1,359 @@
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  background: #101713;
+  color: #eef6eb;
+  font:
+    16px system-ui,
+    sans-serif;
+}
+body {
+  min-height: 100dvh;
+  padding: 14px;
+  display: grid;
+  place-items: center;
+}
+main {
+  width: min(1120px, 100%);
+  display: grid;
+  gap: 12px;
+}
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+h1 {
+  font-size: clamp(23px, 3vw, 34px);
+  line-height: 1;
+  margin: 0;
+  letter-spacing: -0.04em;
+}
+small {
+  color: #a7b9aa;
+  font-size: 13px;
+}
+button {
+  background: #26382d;
+  color: #eef6eb;
+  border: 1px solid #405846;
+  border-radius: 10px;
+  padding: 10px 13px;
+  font: 600 14px system-ui;
+  cursor: pointer;
+  min-height: 42px;
+}
+button:focus-visible {
+  outline: 2px solid #f8d477;
+}
+button.primary {
+  background: #c1ee91;
+  color: #172514;
+  border-color: #c1ee91;
+}
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.arena {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+  border: 1px solid #35503d;
+  background: #131f17;
+  box-shadow: 0 12px 30px #0005;
+}
+canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1000/600;
+  touch-action: none;
+}
+.overlay {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  border: 1px solid #405846;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #101713db;
+  font-size: 13px;
+  pointer-events: none;
+}
+.legend {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 7px;
+}
+.stat {
+  background: #1b2a20;
+  border: 1px solid #354b3c;
+  border-radius: 10px;
+  padding: 10px;
+  min-width: 0;
+}
+.stat b {
+  display: block;
+  white-space: normal;
+  font-size: 14px;
+}
+.stat strong {
+  font-size: 19px;
+  display: block;
+  margin: 4px 0;
+}
+.dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-right: 5px;
+}
+.foot {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  font-size: 14px;
+  color: #b9c9b9;
+}
+details {
+  font-size: 14px;
+  color: #b9c9b9;
+  border-top: 1px solid #2d4033;
+  padding-top: 8px;
+}
+summary {
+  cursor: pointer;
+}
+p {
+  margin: 0.5em 0;
+  line-height: 1.55;
+}
+.cost {
+  font-size: 12px;
+  color: #9eb69f;
+}
+@media (max-width: 600px) {
+  body {
+    padding: 10px;
+    place-items: start center;
+  }
+  .legend {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .stat {
+    padding: 8px;
+  }
+  .controls {
+    width: 100%;
+  }
+  .controls button {
+    flex: 1;
+    padding: 8px;
+  }
+  .arena canvas {
+    aspect-ratio: 1000/700;
+  }
+  .foot {
+    font-size: 13px;
+  }
+}
+.trendbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: #a7b9aa;
+}
+.trendbar select {
+  background: #26382d;
+  color: #eef6eb;
+  border: 1px solid #405846;
+  border-radius: 8px;
+  padding: 7px;
+  font: 600 13px system-ui;
+}
+.spark {
+  display: block;
+  width: 100%;
+  height: 34px;
+  margin: 6px 0 2px;
+  overflow: visible;
+}
+.sparkwrap {
+  border-top: 1px solid #354b3c;
+  margin-top: 8px;
+}
+.sparkval {
+  font-size: 12px;
+  color: #b9c9b9;
+  display: flex;
+  justify-content: space-between;
+}
+.def {
+  font-size: 13px;
+  line-height: 1.35;
+  min-height: 2.7em;
+  margin: 4px 0;
+  color: #b9c9b9;
+}
+.models {
+  font-size: 12px;
+  color: #bbdda1;
+  white-space: normal;
+}
+.speedcontrol {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: #1b2a20;
+  border: 1px solid #354b3c;
+  border-radius: 10px;
+  padding: 3px;
+}
+.speedcontrol button {
+  min-width: 36px;
+  font-size: 19px;
+  padding: 3px 8px;
+  min-height: 34px;
+}
+.speedcontrol button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.speedcontrol span {
+  font-size: 14px;
+  font-weight: 650;
+  min-width: 42px;
+  text-align: center;
+  white-space: nowrap;
+}
+@media (max-width: 600px) {
+  .controls .speedcontrol {
+    flex: 1;
+  }
+  .controls .speedcontrol button {
+    flex: 1;
+  }
+}
+.seasonbadge {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  border: 1px solid #405846;
+  border-radius: 8px;
+  background: #101713e8;
+  padding: 6px 10px;
+  text-align: right;
+  font-size: 13px;
+  pointer-events: none;
+  color: #c1ee91;
+}
+.seasonbadge small {
+  display: block;
+  color: #bbcbb9;
+  font-size: 12px;
+}
+@media (max-width: 600px) {
+  .seasonbadge {
+    top: 40px;
+    right: 7px;
+  }
+  .seasonbadge small {
+    font-size: 11px;
+  }
+}
+.experiment-nudge {
+  background: #c1ee91;
+  color: #172514;
+  border-color: #c1ee91;
+  box-shadow: 0 0 0 2px #c1ee9133;
+}
+.experiment-nudge:focus-visible {
+  outline: 2px solid #fff;
+}
+.speedreadout {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 42px;
+}
+.speedreadout small {
+  font-size: 10px;
+  font-weight: 600;
+  color: #f2c56b;
+}
+.speedreadout small:empty {
+  visibility: hidden;
+}
+.version {
+  font-size: 11px;
+  color: #839688;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.controls .speedcontrol {
+  flex: 0 0 auto;
+}
+.controls .speedcontrol button {
+  flex: 0 0 36px;
+  width: 36px;
+  height: 34px;
+  min-width: 36px;
+  max-width: 36px;
+  padding: 3px 4px;
+}
+.speedcontrol .speedreadout {
+  flex: 0 0 76px;
+  width: 76px;
+  min-width: 76px;
+  max-width: 76px;
+  height: 34px;
+  justify-content: center;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.speedreadout #speedlabel,
+.speedreadout #speedstate {
+  display: block;
+  width: 100%;
+  height: 14px;
+  line-height: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  text-align: center;
+}
+.speedreadout #speedstate {
+  height: 12px;
+  line-height: 12px;
+}
+.speedreadout #speedstate:empty {
+  visibility: hidden;
+}
+.source {
+  display: inline-flex;
+  vertical-align: middle;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-left: 2px;
+  color: #9eb69f;
+  border-radius: 4px;
+}
+.source:hover,
+.source:focus-visible {
+  color: #c1ee91;
+}

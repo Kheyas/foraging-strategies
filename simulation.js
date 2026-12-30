@@ -1,0 +1,785 @@
+"use strict";
+// Arena dimensions, inference cohorts, and simulated cost schedules.
+const W = 1000,
+  H = 600,
+  TYPES = ["Fixed rule", "Lookup", "Linear regression", "Neural net", "Adaptive"],
+  COLORS = ["#f2c56b", "#6fcee1", "#c4a4fd", "#f48c8a", "#c1ee91"],
+  FEES = [0.1, 0.2, 0.42, 0.84],
+  SEASON_FEE = 0.1;
+const DEFINITIONS = [
+  "Uses fixed scoring rules.",
+  "Remembers outcomes for similar situations.",
+  "Learns weighted combinations of inputs.",
+  "Learns nonlinear patterns through feedback.",
+  "Switches models based on recent growth.",
+];
+const clamp = (v, l, h) => Math.max(l, Math.min(h, v)),
+  D = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+let seed = 20261230;
+function rnd() {
+  seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+  return seed / 4294967296;
+}
+const rr = (a, b) => a + (b - a) * rnd();
+let histories = [],
+  nextHistory = 0,
+  metric = "mass",
+  agents = [],
+  food = [],
+  stats = [],
+  t = 0,
+  mode = 0,
+  seasonStart = 0,
+  paused = false,
+  player = null,
+  target = null,
+  nextSpawn = 0,
+  nextStats = 0,
+  hot = [
+    { x: 250, y: 180 },
+    { x: 750, y: 430 },
+  ];
+const canvas = document.getElementById("arena"),
+  ctx = canvas.getContext("2d"),
+  ui = (id) => document.getElementById(id);
+function make(type) {
+  const a = {
+    type,
+    x: rr(35, W - 35),
+    y: rr(35, H - 35),
+    mass: 24,
+    heading: rr(0, Math.PI * 2),
+    vx: 0,
+    vy: 0,
+    brain: type === 4 ? 2 : type,
+    think: 0,
+    tx: 0,
+    ty: 0,
+    lastEval: t,
+    m0: 24,
+    food0: 0,
+    eaten: 0,
+    age: 0,
+    models: newModels(),
+    previous: null,
+  };
+  return a;
+}
+let leadSince = 0,
+  lastLead = -1;
+const SEASON_LENGTH = 40,
+  SEASONS = [
+    { name: "Spring", subtitle: "Abundant, uniform nutrition", bg: "#142619" },
+    { name: "Summer", subtitle: "Recurring food patches", bg: "#26291a" },
+    { name: "Autumn", subtitle: "Nutrition gradient", bg: "#2a2119" },
+    { name: "Winter", subtitle: "Color × local climate", bg: "#182433" },
+  ];
+// Seasonal reward functions share the same world and observations.
+function seasonIndex() {
+  return mode ? Math.floor(Math.max(0, t - seasonStart) / SEASON_LENGTH) % 4 : 0;
+}
+function pellet() {
+  let x,
+    y,
+    k = 0;
+  const se = seasonIndex();
+  if (mode && se === 1 && rnd() < 0.84) {
+    let h = hot[Math.floor(rnd() * hot.length)];
+    x = clamp(h.x + (rnd() + rnd() - 1) * 125, 13, W - 13);
+    y = clamp(h.y + (rnd() + rnd() - 1) * 125, 13, H - 13);
+    k = h.x < W / 2 ? 0 : 1;
+  } else {
+    x = rr(13, W - 13);
+    y = rr(13, H - 13);
+    k = rnd() < 0.5 ? 0 : 1;
+  }
+  return { x, y, m: rr(0.8, 2.1), k };
+}
+function nutrition(f) {
+  if (!mode) return f.m;
+  switch (seasonIndex()) {
+    case 0:
+      return f.m;
+    case 1:
+      return f.m * (f.k === 0 ? 1.6 : 0.3);
+    case 2:
+      return f.m * (0.25 + (2 * f.x) / W);
+    case 3:
+      return f.m * (f.x >= W / 2 === (f.k === 1) ? 2.45 : -1.25);
+    default:
+      return f.m;
+  }
+}
+function refreshSeason() {
+  let display = mode ? SEASONS[seasonIndex()] : null;
+  ui("mode").textContent = mode ? "Return to stable" : "Try seasons";
+  ui("seasonbadge").innerHTML = display
+    ? display.name +
+      " · " +
+      Math.ceil(SEASON_LENGTH - ((t - seasonStart) % SEASON_LENGTH)) +
+      "s<small>" +
+      display.subtitle +
+      " · equal fees" +
+      "</small>"
+    : "Stable<small>Uniform nutrition · tiered fees</small>";
+}
+function reset() {
+  seed = 20261230;
+  t = 0;
+  seasonStart = 0;
+  leadSince = 0;
+  lastLead = -1;
+  nextSpawn = 0;
+  nextStats = 0;
+  hot = [
+    { x: 250, y: 180 },
+    { x: 750, y: 430 },
+  ];
+  stats = TYPES.map(() => ({ food: 0, cost: 0, deaths: 0, sw: 0 }));
+  histories = TYPES.map(() => []);
+  nextHistory = 0;
+  agents = [];
+  food = Array.from({ length: 220 }, pellet);
+  for (let i = 0; i < 5; i++) for (let j = 0; j < 4; j++) agents.push(make(i));
+  player = null;
+  target = null;
+  ui("join").textContent = "Join arena";
+  sampleHistory();
+  renderStats();
+  draw();
+}
+// Mass affects physical size and movement; overlap is measured by circle intersection.
+function radius(a) {
+  return 6 + Math.sqrt(Math.max(0, a.mass)) * 1.65;
+}
+function moveSpeed(m) {
+  return 92 / (1 + Math.sqrt(Math.max(0, m)) / 14);
+}
+const ABSORB_AREA = 0.7,
+  MASS_RATIO = 1.1;
+function overlapFraction(big, small) {
+  const R = radius(big),
+    r = radius(small),
+    d = D(big, small);
+  if (d >= R + r) return 0;
+  if (d <= R - r) return 1;
+  if (d <= Math.abs(R - r)) return Math.min(1, (R * R) / (r * r));
+  const c1 = clamp((d * d + r * r - R * R) / (2 * d * r), -1, 1),
+    c2 = clamp((d * d + R * R - r * r) / (2 * d * R), -1, 1);
+  const radical = Math.max(0, (-d + r + R) * (d + r - R) * (d - r + R) * (d + r + R));
+  return clamp(
+    (r * r * Math.acos(c1) + R * R * Math.acos(c2) - 0.5 * Math.sqrt(radical)) /
+      (Math.PI * r * r),
+    0,
+    1,
+  );
+}
+function canAbsorb(big, small) {
+  return big.mass >= small.mass * MASS_RATIO && overlapFraction(big, small) >= ABSORB_AREA;
+}
+
+function bin(x, y) {
+  return clamp(Math.floor((x / W) * 6), 0, 5) + 6 * clamp(Math.floor((y / H) * 4), 0, 3);
+}
+// Each architecture scores candidates from exactly the same six features.
+const PRIOR = [0, 2.1, -3.3, 1.3, -1.7, 0.25, 0, 0, 0, 0, 0, 0];
+const DOT = (w, x) => w.reduce((s, v, i) => s + v * x[i], 0);
+// Every agent retains all model states for online learning and adaptive model selection.
+function newModels() {
+  return {
+    table: Object.create(null),
+    w: PRIOR.slice(),
+    h: Array.from({ length: 6 }, () =>
+      Array.from({ length: PRIOR.length }, () => rr(-0.45, 0.45)),
+    ),
+    out: Array.from({ length: 6 }, () => rr(-0.1, 0.1)),
+    bias: 0,
+  };
+}
+function key(x) {
+  return [
+    x[1] > 0.3 ? 1 : 0,
+    x[2] > 0.2 ? 1 : 0,
+    x[3] > 0.3 ? 1 : 0,
+    x[4] > 0.3 ? 1 : 0,
+    x[6] > 0.5 ? 1 : 0,
+    Math.min(2, Math.floor(x[7] * 3)),
+    x[8],
+    x[9],
+    x[10],
+    x[11],
+  ].join("");
+}
+function predict(m, kind, x) {
+  let prior = DOT(PRIOR, x);
+  if (kind === 0) return prior;
+  if (kind === 1) {
+    const cell = m.table[key(x)];
+    return cell ? 0.65 * cell.mean + 0.35 * prior : prior;
+  }
+  if (kind === 2) return DOT(m.w, x);
+  return (
+    prior +
+    m.bias +
+    DOT(
+      m.out,
+      m.h.map((w) => Math.tanh(DOT(w, x))),
+    )
+  );
+}
+function learn(m, kind, x, y) {
+  if (kind === 1) {
+    let k = key(x),
+      q = (m.table[k] ??= { mean: DOT(PRIOR, x), n: 0 });
+    q.mean += (y - q.mean) / Math.min(++q.n + 2, 18);
+  } else if (kind === 2) {
+    let e = clamp(y - DOT(m.w, x), -5, 5);
+    m.w = m.w.map((v, i) => clamp(v + 0.035 * e * x[i], -10, 10));
+  } else if (kind === 3) {
+    let h = m.h.map((w) => Math.tanh(DOT(w, x))),
+      e = clamp(y - predict(m, kind, x), -5, 5),
+      out = m.out.slice();
+    m.bias = clamp(m.bias + 0.018 * e, -5, 5);
+    for (let i = 0; i < 6; i++) {
+      m.out[i] = clamp(m.out[i] + 0.024 * e * h[i], -6, 6);
+      for (let j = 0; j < x.length; j++)
+        m.h[i][j] = clamp(m.h[i][j] + 0.012 * e * out[i] * (1 - h[i] * h[i]) * x[j], -5, 5);
+    }
+  }
+}
+// Score the same eight candidate directions with identical observations for every model.
+function decide(a) {
+  const vis = 160,
+    near = food.filter((f) => D(a, f) < vis),
+    others = agents.concat(player ? [player] : []).filter((b) => b !== a && D(a, b) < vis);
+  if (a.previous) {
+    let y = clamp(a.mass - a.previous.mass, -6, 8);
+    learn(a.models, a.previous.kind, a.previous.x, y);
+  }
+  let candidates = [];
+  for (let i = 0; i < 8; i++) {
+    let theta = (i * Math.PI) / 4,
+      dx = Math.cos(theta),
+      dy = Math.sin(theta),
+      x = a.x + dx * 42,
+      y = a.y + dy * 42,
+      nearFood = 0,
+      blueFood = 0,
+      danger = 0,
+      prey = 0;
+    for (const f of near) {
+      let d = Math.hypot(f.x - x, f.y - y);
+      let visible = (Math.max(0, 1 - d / 100) * f.m) / 5;
+      nearFood += visible;
+      if (f.k === 1) blueFood += visible;
+    }
+    for (const b of others) {
+      let closeness = Math.max(0, 1 - Math.hypot(b.x - x, b.y - y) / 110);
+      if (b.mass >= a.mass * MASS_RATIO) danger = Math.max(danger, closeness);
+      else if (a.mass >= b.mass * MASS_RATIO) prey = Math.max(prey, closeness);
+    }
+    let wall = 1 - clamp(Math.min(x, W - x, y, H - y) / 65, 0, 1);
+    const features = [
+      1,
+      clamp(nearFood, 0, 1),
+      danger,
+      prey,
+      wall,
+      (1 + Math.cos(theta - a.heading)) / 2,
+      nearFood > 0 ? blueFood / nearFood : 0.5,
+      clamp(x / W, 0, 1),
+      mode && seasonIndex() === 0 ? 1 : 0,
+      mode && seasonIndex() === 1 ? 1 : 0,
+      mode && seasonIndex() === 2 ? 1 : 0,
+      mode && seasonIndex() === 3 ? 1 : 0,
+    ];
+    candidates.push({ theta, x: features, score: predict(a.models, a.brain, features) });
+  }
+  let choice =
+    rnd() < 0.08
+      ? candidates[Math.floor(rnd() * 8)]
+      : candidates.reduce((b, c) => (c.score > b.score ? c : b));
+  a.heading = choice.theta;
+  a.previous = { kind: a.brain, x: choice.x, mass: a.mass };
+}
+// Advance fixed-step physics, nutrition, model feedback, and respawn accounting.
+function step(dt) {
+  let prevSeason = seasonIndex();
+  t += dt;
+  if (mode && seasonIndex() !== prevSeason) {
+    food = Array.from({ length: 220 }, pellet);
+    for (const a of agents) {
+      a.think = 0;
+      a.previous = null;
+    }
+    refreshSeason();
+  }
+  nextSpawn += dt * 24;
+  while (nextSpawn >= 1) {
+    if (food.length < 270) food.push(pellet());
+    nextSpawn--;
+  }
+  const all = agents.concat(player ? [player] : []);
+  for (const a of all) {
+    a.age += dt;
+    if (a.type !== 5) {
+      let s = stats[a.type];
+      let fee = inferenceFee(a.brain) * dt;
+      s.cost += fee;
+      a.mass -= fee;
+      if (a.type === 4 && t - a.lastEval >= 9) {
+        const gain = a.mass - a.m0;
+        let previous = a.brain;
+        if (gain < 1.2 && a.brain < 3) a.brain++;
+        else if (gain > 9 && a.brain > 0) a.brain--;
+        if (previous !== a.brain) s.sw++;
+        a.m0 = a.mass;
+        a.lastEval = t;
+      }
+      a.think -= dt;
+      if (a.think <= 0) {
+        decide(a);
+        a.think = brainInterval(a.brain);
+      }
+    } else if (target) {
+      const dis = D(a, target);
+      if (dis > 8) a.heading = Math.atan2(target.y - a.y, target.x - a.x);
+    }
+    let speed = moveSpeed(a.mass);
+    if (a === player && (!target || D(a, target) < 8)) speed = 0;
+    a.mass -= 0.16 * dt;
+    const r = radius(a);
+    a.vx += (Math.cos(a.heading) * speed - a.vx) * Math.min(1, dt * 9);
+    a.vy += (Math.sin(a.heading) * speed - a.vy) * Math.min(1, dt * 9);
+    a.x = clamp(a.x + a.vx * dt, r, W - r);
+    a.y = clamp(a.y + a.vy * dt, r, H - r);
+    if (a.x <= r + 0.1 || a.x >= W - r - 0.1 || a.y <= r + 0.1 || a.y >= H - r - 0.1) {
+      if (a.type !== 5) {
+        a.think = 0;
+      }
+    }
+    for (let i = food.length - 1; i >= 0; i--)
+      if (D(a, food[i]) < r + 2) {
+        const f = food.splice(i, 1)[0];
+        a.mass += nutrition(f);
+        a.eaten++;
+        if (a.type !== 5) {
+          stats[a.type].food++;
+        }
+      }
+  }
+  const dead = new Set();
+  for (let i = 0; i < all.length; i++)
+    for (let j = i + 1; j < all.length; j++) {
+      let a = all[i],
+        b = all[j];
+      if (dead.has(a) || dead.has(b)) continue;
+      let big = a.mass > b.mass ? a : b,
+        small = big === a ? b : a;
+      if (canAbsorb(big, small)) {
+        big.mass += small.mass * 0.65;
+        dead.add(small);
+      }
+    }
+  for (const a of all) if (a.mass <= 6) dead.add(a);
+  for (const a of dead) {
+    if (a === player) {
+      player = null;
+      target = null;
+      ui("join").textContent = "Rejoin arena";
+      ui("hint").textContent = "You were absorbed. Rejoin whenever you want.";
+    } else {
+      stats[a.type].deaths++;
+      const i = agents.indexOf(a);
+      if (i >= 0) {
+        if (a.previous) learn(a.models, a.previous.kind, a.previous.x, -6);
+        const next = make(a.type);
+        next.models = a.models;
+        next.brain = a.brain;
+        agents[i] = next;
+      }
+    }
+  }
+}
+function inferenceFee(brain) {
+  return mode ? SEASON_FEE : FEES[brain];
+}
+function brainInterval(b) {
+  return 0.55;
+}
+function draw() {
+  ctx.fillStyle = mode ? SEASONS[seasonIndex()].bg : "#132119";
+  ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = "#203427";
+  ctx.lineWidth = 1;
+  for (let i = 0; i < W; i += 40) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i, H);
+    ctx.stroke();
+  }
+  for (let i = 0; i < H; i += 40) {
+    ctx.beginPath();
+    ctx.moveTo(0, i);
+    ctx.lineTo(W, i);
+    ctx.stroke();
+  }
+  if (mode && seasonIndex() === 1)
+    for (const h of hot) {
+      let g = ctx.createRadialGradient(h.x, h.y, 0, h.x, h.y, 140);
+      g.addColorStop(0, "#506c272c");
+      g.addColorStop(1, "#506c2700");
+      ctx.fillStyle = g;
+      ctx.fillRect(h.x - 140, h.y - 140, 280, 280);
+    }
+  if (mode && seasonIndex() >= 2) {
+    let gradient = ctx.createLinearGradient(0, 0, W, 0);
+    gradient.addColorStop(0, "#2a638c30");
+    gradient.addColorStop(1, "#be6d382e");
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, W, H);
+  }
+  for (const f of food) {
+    ctx.fillStyle = mode ? (f.k === 1 ? "#77c5e0" : "#e4be71") : "#86c576";
+    ctx.beginPath();
+    ctx.arc(f.x, f.y, 2.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  for (const a of agents.concat(player ? [player] : [])) {
+    let r = radius(a),
+      color = a.type === 5 ? "#fff" : COLORS[a.type];
+    ctx.fillStyle = color;
+    ctx.globalAlpha = 0.22;
+    ctx.beginPath();
+    ctx.arc(a.x, a.y, r + 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.beginPath();
+    ctx.arc(a.x, a.y, r, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.strokeStyle = "#0c1910";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = "#142019";
+    ctx.font = "bold 11px system-ui";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(
+      a.type === 5
+        ? "YOU"
+        : a.type === 4
+          ? "A" + ["R", "T", "L", "N"][a.brain]
+          : ["R", "T", "L", "N"][a.brain],
+      a.x,
+      a.y,
+    );
+    if (a.type === 5) {
+      ctx.strokeStyle = "#fff";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(a.x, a.y, r + 6, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+}
+function groupMass(i) {
+  return agents.filter((a) => a.type === i).reduce((s, a) => s + a.mass, 0) / 4;
+}
+function sampleHistory() {
+  if (t + 1e-6 < nextHistory) return;
+  for (let i = 0; i < 5; i++) {
+    const h = histories[i],
+      prev = h.at(-1),
+      v = stats[i],
+      dt = prev ? Math.max(0.001, t - prev.t) : 1;
+    h.push({
+      t,
+      mass: groupMass(i),
+      food: prev ? (v.food - prev.totalFood) / dt / 4 : 0,
+      cost: prev ? (v.cost - prev.totalCost) / dt / 4 : 0,
+      totalFood: v.food,
+      totalCost: v.cost,
+    });
+    if (h.length > 121) h.shift();
+  }
+  nextHistory = t + 1;
+}
+function spark(h, i, scale) {
+  const minT = histories[0][0]?.t ?? 0,
+    maxT = Math.max(minT + 1, histories[0].at(-1)?.t ?? 0),
+    points = h
+      .map(
+        (p) =>
+          (((p.t - minT) / (maxT - minT)) * 100).toFixed(2) +
+          "," +
+          (31 - clamp(p[metric] / scale, 0, 1) * 29).toFixed(2),
+      )
+      .join(" "),
+    v = h.at(-1)?.[metric] ?? 0;
+  const [cx, cy] = (points.split(" ").at(-1) || "0,31").split(",");
+  return (
+    '<div class="sparkwrap"><svg class="spark" viewBox="0 0 100 34" preserveAspectRatio="none" role="img" aria-label="' +
+    TYPES[i] +
+    " " +
+    metric +
+    ' history"><path d="M0 31H100 M0 16H100" stroke="#354b3c" stroke-width=".6" vector-effect="non-scaling-stroke" fill="none"/><polyline points="' +
+    points +
+    '" fill="none" stroke="' +
+    COLORS[i] +
+    '" stroke-width="1.7" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/><circle cx="' +
+    cx +
+    '" cy="' +
+    cy +
+    '" r="1.6" fill="' +
+    COLORS[i] +
+    '"/></svg><div class="sparkval"><span>' +
+    (h.length < 2 ? "Starting…" : Math.round(maxT - minT) + "s") +
+    "</span><span>" +
+    v.toFixed(metric === "mass" ? 0 : 2) +
+    "</span></div></div>"
+  );
+}
+function renderStats() {
+  refreshSeason();
+  sampleHistory();
+  let masses = TYPES.map((_, i) => groupMass(i)),
+    mx = Math.max(0.1, ...histories.flatMap((h) => h.map((p) => p[metric]))),
+    scale =
+      metric === "mass"
+        ? Math.max(30, Math.ceil(mx / 10) * 10)
+        : Math.max(0.1, Math.ceil(mx * 10) / 10);
+  ui("trendscale").textContent =
+    "Last 120s · shared scale 0–" + scale + (metric === "mass" ? " mass" : " /s per agent");
+  ui("legend").innerHTML = TYPES.map(
+    (n, i) =>
+      '<div class="stat"><b><span class="dot" style="background:' +
+      COLORS[i] +
+      '"></span>' +
+      n +
+      '</b><div class="def">' +
+      DEFINITIONS[i] +
+      "</div><strong>" +
+      masses[i].toFixed(0) +
+      ' <span style="font-size:12px;color:#9eb69f">mass</span></strong>' +
+      spark(histories[i], i, scale) +
+      '<div class="cost">' +
+      stats[i].food +
+      " food · " +
+      stats[i].cost.toFixed(0) +
+      ' cost</div><div class="cost">' +
+      stats[i].deaths +
+      " respawns" +
+      (i === 4 ? " · " + stats[i].sw + " switches" : "") +
+      "</div>" +
+      (i === 4
+        ? '<div class="models">' +
+          agents
+            .filter((a) => a.type === 4)
+            .map((a) => ["Rule", "Table", "Linear", "Net"][a.brain])
+            .join(" · ") +
+          "</div>"
+        : "") +
+      "</div>",
+  ).join("");
+  const top = masses.indexOf(Math.max(...masses));
+  if (top !== lastLead) {
+    lastLead = top;
+    leadSince = t;
+  }
+  const nudge =
+    !mode && (t - seasonStart >= 30 || ((top === 0 || top === 2) && t - leadSince >= 12));
+  ui("mode").className = nudge ? "experiment-nudge" : "";
+  if (nudge)
+    ui("seasonbadge").innerHTML = "Stable<small>Ready to change the rules?</small>";
+  let causes = [];
+  if (t >= 5) {
+    let v = stats[top];
+    let all = stats.filter((_, i) => i !== top);
+    if (all.every((o) => v.cost < o.cost)) causes.push("lowest thinking cost");
+    if (all.every((o) => v.food > o.food)) causes.push("most food");
+    if (all.every((o) => v.deaths < o.deaths)) causes.push("fewest respawns");
+  }
+  ui("leader").textContent =
+    "Leading: " +
+    TYPES[top] +
+    (t < 5
+      ? " (too early to tell)"
+      : causes.length
+        ? " (likely: " + causes.slice(0, 2).join(" + ") + ")"
+        : " (largest mean mass; cause unclear)");
+  ui("status").textContent =
+    (paused
+      ? "Paused"
+      : player
+        ? "You · " + player.mass.toFixed(0) + " mass"
+        : "Watching") +
+    " · " +
+    Math.floor(t) +
+    "s";
+}
+ui("metric").onchange = (e) => {
+  metric = e.target.value;
+  renderStats();
+};
+function pointer(e) {
+  const r = canvas.getBoundingClientRect();
+  target = {
+    x: ((e.clientX - r.left) * W) / r.width,
+    y: ((e.clientY - r.top) * H) / r.height,
+  };
+}
+canvas.addEventListener("pointermove", pointer);
+canvas.addEventListener("pointerdown", (e) => {
+  pointer(e);
+  if (player) canvas.setPointerCapture(e.pointerId);
+});
+ui("mode").onclick = () => {
+  mode = 1 - mode;
+  seasonStart = t;
+  leadSince = t;
+  lastLead = -1;
+  ui("mode").className = "";
+  food = Array.from({ length: 220 }, pellet);
+  for (const a of agents) {
+    a.think = 0;
+    a.previous = null;
+  }
+  refreshSeason();
+};
+ui("pause").onclick = () => {
+  paused = !paused;
+  ui("pause").textContent = paused ? "Resume" : "Pause";
+  renderStats();
+};
+ui("reset").onclick = () => reset();
+ui("join").onclick = () => {
+  if (player) {
+    player = null;
+    target = null;
+    ui("join").textContent = "Join arena";
+    ui("hint").textContent = "Watch inference methods compete.";
+  } else {
+    player = make(5);
+    player.brain = 0;
+    target = { x: player.x, y: player.y };
+    ui("join").textContent = "Leave arena";
+    ui("hint").textContent = "Steer with mouse or touch. Consume food, flee bigger blobs.";
+  }
+  renderStats();
+};
+// Fixed-step simulation with a bounded catch-up budget and learned device speed limit.
+const FRAME_BUDGET = 12,
+  STEP_SECONDS = 1 / 60,
+  MAX_STEPS_PER_FRAME = 4096,
+  STEP_EPS = 1e-9;
+let speed = 1,
+  deviceLimit = Infinity,
+  measuredTime = 0,
+  measuredSim = 0,
+  achieved = null,
+  last = 0,
+  acc = 0;
+function canIncrease() {
+  const next = speed * 2;
+  return (
+    Number.isFinite(next) && next <= Number.MAX_SAFE_INTEGER && next <= deviceLimit * 2
+  );
+}
+function refreshSpeed() {
+  ui("speedlabel").textContent = speed + "×";
+  ui("slower").disabled = speed <= 0.125;
+  ui("faster").disabled = !canIncrease();
+  ui("faster").title =
+    Number.isFinite(deviceLimit) && speed > deviceLimit
+      ? "Maximum requested speed; Reset to measure again"
+      : Number.isFinite(deviceLimit) && speed === deviceLimit
+        ? "Double once more; measured speed may be lower"
+        : canIncrease()
+          ? "Double speed"
+          : "Numeric speed limit";
+  ui("speedstate").textContent =
+    Number.isFinite(deviceLimit) && speed > deviceLimit
+      ? achieved === null
+        ? "Measuring…"
+        : achieved.toFixed(1) + "× actual"
+      : "";
+}
+function setSpeed(next) {
+  if (
+    !Number.isFinite(next) ||
+    next > Number.MAX_SAFE_INTEGER ||
+    (next > speed && next > deviceLimit * 2)
+  )
+    return;
+  const previous = speed;
+  speed = Math.max(0.125, next);
+  if (speed !== previous) {
+    acc = 0;
+    measuredTime = 0;
+    measuredSim = 0;
+    achieved = null;
+  }
+  refreshSpeed();
+}
+function clearDeviceLimit() {
+  deviceLimit = Infinity;
+  acc = 0;
+  measuredTime = 0;
+  measuredSim = 0;
+  achieved = null;
+  refreshSpeed();
+}
+ui("slower").onclick = () => setSpeed(speed / 2);
+ui("faster").onclick = () => {
+  if (canIncrease()) setSpeed(speed * 2);
+};
+ui("reset").onclick = () => {
+  clearDeviceLimit();
+  reset();
+};
+setSpeed(1);
+// The first actual overrun latches the ceiling; one additional manual doubling is allowed.
+function frame(ms) {
+  if (!last) last = ms;
+  let delta = Math.max(0, Math.min(0.1, (ms - last) / 1000));
+  last = ms;
+  if (!paused && delta > 0) {
+    const requested = acc + delta * speed,
+      cap = Math.min(120, Math.max(0.4, speed * 0.1));
+    acc = Math.min(cap, requested);
+    const begin = performance.now(),
+      before = t;
+    let steps = 0;
+    while (
+      acc + STEP_EPS >= STEP_SECONDS &&
+      steps < MAX_STEPS_PER_FRAME &&
+      (steps === 0 || performance.now() - begin < FRAME_BUDGET)
+    ) {
+      step(STEP_SECONDS);
+      acc = Math.max(0, acc - STEP_SECONDS);
+      steps++;
+    }
+    const overrun =
+      requested > cap + 0.001 ||
+      acc + STEP_EPS >= STEP_SECONDS ||
+      performance.now() - begin > FRAME_BUDGET;
+    if (overrun && !Number.isFinite(deviceLimit)) deviceLimit = speed;
+    measuredTime += delta;
+    measuredSim += t - before;
+    if (measuredTime >= 0.5) {
+      achieved = measuredSim / measuredTime;
+      measuredTime = 0;
+      measuredSim = 0;
+    }
+    refreshSpeed();
+    if (t >= nextStats) {
+      renderStats();
+      nextStats = t + 0.5;
+    }
+  }
+  draw();
+  requestAnimationFrame(frame);
+}
+reset();
+requestAnimationFrame(frame);
