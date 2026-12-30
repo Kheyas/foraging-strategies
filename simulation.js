@@ -25,6 +25,7 @@ let histories = [],
   nextHistory = 0,
   metric = "mass",
   agents = [],
+  pendingRespawns = [],
   food = [],
   stats = [],
   t = 0,
@@ -42,28 +43,76 @@ let histories = [],
 const canvas = document.getElementById("arena"),
   ctx = canvas.getContext("2d"),
   ui = (id) => document.getElementById(id);
-function make(type) {
+const START_MASS = 24,
+  MAX_AGENT_SPAWN_ATTEMPTS = 24,
+  RESPAWN_RETRY_SECONDS = 1;
+function make(type, position, state = null, slot = null) {
   const a = {
     type,
-    x: rr(35, W - 35),
-    y: rr(35, H - 35),
-    mass: 24,
+    slot,
+    x: position.x,
+    y: position.y,
+    mass: START_MASS,
     heading: rr(0, Math.PI * 2),
     vx: 0,
     vy: 0,
-    brain: type === 4 ? 2 : type,
+    brain: state?.brain ?? (type === 4 ? 2 : type),
     think: 0,
     tx: 0,
     ty: 0,
     lastEval: t,
-    m0: 24,
+    m0: START_MASS,
     food0: 0,
     eaten: 0,
     age: 0,
-    models: newModels(),
+    models: state?.models ?? newModels(),
     previous: null,
   };
   return a;
+}
+// A candidate must fit completely outside all live blobs. If no place is found,
+// the vacant cohort slot waits without injecting mass or resetting its learned model.
+function findAgentSpawnPosition() {
+  const spawnRadius = radius({ mass: START_MASS });
+  const blockers = agents.concat(player ? [player] : []).map((a) => ({
+    x: a.x,
+    y: a.y,
+    reach: radius(a) + spawnRadius,
+  }));
+  if (coversArena(blockers)) return null;
+  for (let attempt = 0; attempt < MAX_AGENT_SPAWN_ATTEMPTS; attempt++) {
+    const position = { x: rr(35, W - 35), y: rr(35, H - 35) };
+    if (
+      blockers.every(
+        (b) => (position.x - b.x) ** 2 + (position.y - b.y) ** 2 >= b.reach ** 2,
+      )
+    )
+      return position;
+  }
+  return null;
+}
+function tryPendingRespawns() {
+  if (!pendingRespawns.length) return;
+  const waiting = [];
+  let added = false;
+  for (const entry of pendingRespawns) {
+    if (t < entry.nextTry) {
+      waiting.push(entry);
+      continue;
+    }
+    const position = findAgentSpawnPosition();
+    if (!position) {
+      entry.nextTry = t + RESPAWN_RETRY_SECONDS;
+      waiting.push(entry);
+      continue;
+    }
+    agents.push(make(entry.type, position, entry.state, entry.slot));
+    if (entry.respawn) stats[entry.type].respawns++;
+    added = true;
+  }
+  pendingRespawns = waiting;
+  // Preserve the original ordering of cohort slots during fixed-step updates.
+  if (added) agents.sort((a, b) => a.slot - b.slot);
 }
 let leadSince = 0,
   lastLead = -1;
@@ -174,15 +223,26 @@ function reset() {
     { x: 250, y: 180 },
     { x: 750, y: 430 },
   ];
-  stats = TYPES.map(() => ({ food: 0, cost: 0, deaths: 0, sw: 0 }));
+  stats = TYPES.map(() => ({ food: 0, cost: 0, deaths: 0, respawns: 0, sw: 0 }));
   histories = TYPES.map(() => []);
   nextHistory = 0;
   agents = [];
+  pendingRespawns = [];
   player = null;
   target = null;
-  for (let i = 0; i < 5; i++) for (let j = 0; j < 4; j++) agents.push(make(i));
+  for (let i = 0; i < 5; i++)
+    for (let j = 0; j < 4; j++)
+      pendingRespawns.push({
+        type: i,
+        slot: i * 4 + j,
+        state: null,
+        respawn: false,
+        nextTry: t,
+      });
+  tryPendingRespawns();
   food = seedFood(220);
   ui("join").textContent = "Join arena";
+  ui("hint").textContent = "Watch inference methods compete. Join to steer with mouse or touch.";
   sampleHistory();
   renderStats();
   draw();
@@ -432,16 +492,18 @@ function step(dt) {
       ui("hint").textContent = "You were absorbed. Rejoin whenever you want.";
     } else {
       stats[a.type].deaths++;
-      const i = agents.indexOf(a);
-      if (i >= 0) {
-        if (a.previous) learn(a.models, a.previous.kind, a.previous.x, -6);
-        const next = make(a.type);
-        next.models = a.models;
-        next.brain = a.brain;
-        agents[i] = next;
-      }
+      if (a.previous) learn(a.models, a.previous.kind, a.previous.x, -6);
+      pendingRespawns.push({
+        type: a.type,
+        slot: a.slot,
+        state: { models: a.models, brain: a.brain },
+        respawn: true,
+        nextTry: t,
+      });
     }
   }
+  if (dead.size) agents = agents.filter((a) => !dead.has(a));
+  tryPendingRespawns();
 }
 function inferenceFee(brain) {
   return mode ? SEASON_FEE : FEES[brain];
@@ -525,6 +587,7 @@ function draw() {
     }
   }
 }
+// Normalize to four cohort slots, counting temporarily vacant slots as zero mass.
 function groupMass(i) {
   return agents.filter((a) => a.type === i).reduce((s, a) => s + a.mass, 0) / 4;
 }
@@ -610,8 +673,11 @@ function renderStats() {
       " food · " +
       stats[i].cost.toFixed(0) +
       ' cost</div><div class="cost">' +
-      stats[i].deaths +
+      stats[i].respawns +
       " respawns" +
+      (pendingRespawns.some((a) => a.type === i)
+        ? " · " + pendingRespawns.filter((a) => a.type === i).length + " waiting"
+        : "") +
       (i === 4 ? " · " + stats[i].sw + " switches" : "") +
       "</div>" +
       (i === 4
@@ -640,7 +706,7 @@ function renderStats() {
     let all = stats.filter((_, i) => i !== top);
     if (all.every((o) => v.cost < o.cost)) causes.push("lowest thinking cost");
     if (all.every((o) => v.food > o.food)) causes.push("most food");
-    if (all.every((o) => v.deaths < o.deaths)) causes.push("fewest respawns");
+    if (all.every((o) => v.deaths < o.deaths)) causes.push("fewest deaths");
   }
   ui("leader").textContent =
     "Leading: " +
@@ -702,7 +768,12 @@ ui("join").onclick = () => {
     ui("join").textContent = "Join arena";
     ui("hint").textContent = "Watch inference methods compete.";
   } else {
-    player = make(5);
+    const position = findAgentSpawnPosition();
+    if (!position) {
+      ui("hint").textContent = "No open space to join. Try again when the arena has room.";
+      return;
+    }
+    player = make(5, position);
     player.brain = 0;
     target = { x: player.x, y: player.y };
     ui("join").textContent = "Leave arena";

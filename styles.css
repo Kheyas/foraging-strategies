@@ -159,9 +159,6 @@ p {
     flex: 1;
     padding: 8px;
   }
-  .arena canvas {
-    aspect-ratio: 1000/700;
-  }
   .foot {
     font-size: 13px;
   }
