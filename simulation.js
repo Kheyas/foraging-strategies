@@ -517,7 +517,8 @@ function brainInterval(b) {
 // Absorption visuals use render-clock milliseconds only. They are never part of physics.
 const ABSORPTION_DURATION_MS = 240,
   GROWTH_DURATION_MS = 180,
-  MAX_ABSORPTION_GHOSTS = 32;
+  MAX_ABSORPTION_GHOSTS = 32,
+  MAX_METABALL_BRIDGES = 32;
 let visualClock = 0,
   absorptionGhosts = [],
   growthVisuals = new WeakMap();
@@ -548,31 +549,171 @@ function recordAbsorption(eater, victim) {
   growthVisuals.set(eater, { from, start: visualClock });
   if (absorptionGhosts.length >= MAX_ABSORPTION_GHOSTS) absorptionGhosts.shift();
   absorptionGhosts.push({
-    x: victim.x,
-    y: victim.y,
+    dx: victim.x - eater.x,
+    dy: victim.y - eater.y,
     r: displayedRadius(victim),
     color: blobColor(victim),
     eater,
     start: visualClock,
   });
 }
-function drawAbsorptionGhosts() {
+// Each blob has a slightly larger invisible visual influence field. Eligible
+// predator/prey pairs form a tapered, tangent Bezier neck where fields overlap.
+function visualInfluence(r) {
+  return r + Math.min(18, Math.max(4, r * 0.25));
+}
+function metaballGeometry(a, b) {
+  const dx = b.x - a.x,
+    dy = b.y - a.y,
+    d = Math.hypot(dx, dy),
+    reach = visualInfluence(a.r) + visualInfluence(b.r);
+  if (d >= reach || d <= Math.abs(a.r - b.r) + 1e-6 || a.r <= 0.1 || b.r <= 0.1)
+    return null;
+  const angle = Math.atan2(dy, dx),
+    tangent = Math.acos(clamp((a.r - b.r) / d, -1, 1));
+  const overlap = d < a.r + b.r;
+  const u1 = overlap
+    ? Math.acos(clamp((a.r * a.r + d * d - b.r * b.r) / (2 * a.r * d), -1, 1))
+    : 0;
+  const u2 = overlap
+    ? Math.acos(clamp((b.r * b.r + d * d - a.r * a.r) / (2 * b.r * d), -1, 1))
+    : 0;
+  const closeness = clamp((reach - d) / Math.max(1, reach - a.r - b.r), 0, 1),
+    v = 0.55 * easeOut(closeness);
+  const a1 = angle + u1 + (tangent - u1) * v,
+    a2 = angle - u1 - (tangent - u1) * v;
+  const b1 = angle + Math.PI - u2 - (Math.PI - u2 - tangent) * v,
+    b2 = angle - Math.PI + u2 + (Math.PI - u2 - tangent) * v;
+  const point = (c, theta) => ({
+    x: c.x + Math.cos(theta) * c.r,
+    y: c.y + Math.sin(theta) * c.r,
+  });
+  const offset = (p, theta, length) => ({
+    x: p.x + Math.cos(theta) * length,
+    y: p.y + Math.sin(theta) * length,
+  });
+  const p1 = point(a, a1),
+    p2 = point(b, b1),
+    p3 = point(b, b2),
+    p4 = point(a, a2);
+  const handle = Math.min(v * 2.4, Math.hypot(p1.x - p2.x, p1.y - p2.y) / (a.r + b.r));
+  return {
+    p1,
+    p2,
+    p3,
+    p4,
+    c1: offset(p1, a1 - Math.PI / 2, a.r * handle),
+    c2: offset(p2, b1 + Math.PI / 2, b.r * handle),
+    c3: offset(p3, b2 - Math.PI / 2, b.r * handle),
+    c4: offset(p4, a2 + Math.PI / 2, a.r * handle),
+    start: clamp((a.r * Math.cos(a1 - angle)) / d, 0, 0.49),
+    end: clamp(1 + (b.r * Math.cos(b1 - angle)) / d, 0.51, 1),
+  };
+}
+function eligibleMetaballPair(a, b) {
+  return (
+    Math.max(a.agent.mass, b.agent.mass) >=
+    Math.min(a.agent.mass, b.agent.mass) * MASS_RATIO
+  );
+}
+function drawMetaballBridge(a, b, g, alpha = 1) {
+  const gradient = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
+  gradient.addColorStop(0, a.color);
+  gradient.addColorStop(g.start, a.color);
+  gradient.addColorStop(g.end, b.color);
+  gradient.addColorStop(1, b.color);
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = gradient;
+  ctx.beginPath();
+  ctx.moveTo(g.p1.x, g.p1.y);
+  ctx.bezierCurveTo(g.c1.x, g.c1.y, g.c2.x, g.c2.y, g.p2.x, g.p2.y);
+  ctx.lineTo(g.p3.x, g.p3.y);
+  ctx.bezierCurveTo(g.c3.x, g.c3.y, g.c4.x, g.c4.y, g.p4.x, g.p4.y);
+  ctx.closePath();
+  ctx.fill();
+  ctx.globalAlpha = 1;
+}
+function drawBlobVisuals() {
+  const live = agents
+    .concat(player ? [player] : [])
+    .map((agent) => ({
+      agent,
+      x: agent.x,
+      y: agent.y,
+      r: displayedRadius(agent),
+      color: blobColor(agent),
+    }));
+  const byAgent = new Map(live.map((a) => [a.agent, a])),
+    connected = new Set(),
+    bridges = [];
+  for (let i = 0; i < live.length; i++)
+    for (let j = i + 1; j < live.length; j++) {
+      const a = live[i],
+        b = live[j];
+      if (bridges.length >= MAX_METABALL_BRIDGES || !eligibleMetaballPair(a, b)) continue;
+      const g = metaballGeometry(a, b);
+      if (g) {
+        bridges.push({ a, b, g, alpha: 1 });
+        connected.add(a.agent);
+        connected.add(b.agent);
+      }
+    }
   absorptionGhosts = absorptionGhosts.filter(
     (g) => visualClock - g.start < ABSORPTION_DURATION_MS,
   );
+  const ghosts = [];
   for (const g of absorptionGhosts) {
-    const progress = clamp((visualClock - g.start) / ABSORPTION_DURATION_MS, 0, 1),
-      move = easeOut(progress);
-    const x = g.x + (g.eater.x - g.x) * move,
-      y = g.y + (g.eater.y - g.y) * move,
-      r = g.r * (1 - move);
-    ctx.globalAlpha = 0.85 * (1 - progress);
-    ctx.fillStyle = g.color;
+    const eater = byAgent.get(g.eater);
+    if (!eater) continue;
+    const progress = clamp((visualClock - g.start) / ABSORPTION_DURATION_MS, 0, 1);
+    // Keep the relative contact point: shrink in place, rather than sliding to the centre.
+    const victim = {
+      x: eater.x + g.dx,
+      y: eater.y + g.dy,
+      r: g.r * (1 - easeOut(progress)),
+      color: g.color,
+      alpha: 0.85 * (1 - progress),
+    };
+    if (victim.r <= 0.1) continue;
+    ghosts.push(victim);
+    const shape = metaballGeometry(eater, victim);
+    if (shape && bridges.length < MAX_METABALL_BRIDGES) {
+      bridges.push({ a: eater, b: victim, g: shape, alpha: victim.alpha });
+      connected.add(eater.agent);
+    }
+  }
+  // Halos and bodies first; gradient bridges sit across the circle edges, with
+  // no dark seam on connected partners. Text and the player's outline stay above.
+  for (const a of live) {
+    ctx.globalAlpha = 0.22;
+    ctx.fillStyle = a.color;
     ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.arc(a.x, a.y, a.r + 5, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.globalAlpha = 1;
+  for (const a of live) {
+    ctx.fillStyle = a.color;
+    ctx.beginPath();
+    ctx.arc(a.x, a.y, a.r, 0, Math.PI * 2);
+    ctx.fill();
+    if (!connected.has(a.agent)) {
+      ctx.strokeStyle = "#0c1910";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+  }
+  for (const a of ghosts) {
+    ctx.globalAlpha = a.alpha;
+    ctx.fillStyle = a.color;
+    ctx.beginPath();
+    ctx.arc(a.x, a.y, a.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  for (const bridge of bridges)
+    drawMetaballBridge(bridge.a, bridge.b, bridge.g, bridge.alpha);
+  return live;
 }
 function draw() {
   ctx.fillStyle = mode ? SEASONS[seasonIndex()].bg : "#132119";
@@ -612,22 +753,9 @@ function draw() {
     ctx.arc(f.x, f.y, PLANT_RADIUS, 0, Math.PI * 2);
     ctx.fill();
   }
-  for (const a of agents.concat(player ? [player] : [])) {
-    let r = displayedRadius(a),
-      color = blobColor(a);
-    ctx.fillStyle = color;
-    ctx.globalAlpha = 0.22;
-    ctx.beginPath();
-    ctx.arc(a.x, a.y, r + 5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 1;
-    ctx.beginPath();
-    ctx.arc(a.x, a.y, r, 0, Math.PI * 2);
-    ctx.fillStyle = color;
-    ctx.fill();
-    ctx.strokeStyle = "#0c1910";
-    ctx.lineWidth = 2;
-    ctx.stroke();
+  for (const visual of drawBlobVisuals()) {
+    const a = visual.agent,
+      r = visual.r;
     ctx.fillStyle = "#142019";
     ctx.font = "bold 11px system-ui";
     ctx.textAlign = "center";
@@ -649,7 +777,6 @@ function draw() {
       ctx.stroke();
     }
   }
-  drawAbsorptionGhosts();
 }
 // Normalize to four cohort slots, counting temporarily vacant slots as zero mass.
 function groupMass(i) {
