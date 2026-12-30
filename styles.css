@@ -293,8 +293,13 @@ p {
   font-weight: 600;
   color: #f2c56b;
 }
-.speedreadout small:empty {
-  visibility: hidden;
+.subtitle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  min-height: 24px;
+  line-height: 1.2;
 }
 .version {
   font-size: 11px;
@@ -340,7 +345,7 @@ p {
   line-height: 12px;
 }
 .speedreadout #speedstate:empty {
-  visibility: hidden;
+  display: none;
 }
 .source {
   display: inline-flex;
@@ -349,9 +354,15 @@ p {
   justify-content: center;
   width: 24px;
   height: 24px;
-  margin-left: 2px;
+  flex: 0 0 24px;
+  padding: 4px;
+  line-height: 1;
   color: #9eb69f;
   border-radius: 4px;
+}
+.source svg {
+  display: block;
+  flex: none;
 }
 .source:hover,
 .source:focus-visible {
