@@ -7,7 +7,7 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Foraging Strategies</title>
-    <link rel="stylesheet" href="styles.css?v=0.11.18" />
+    <link rel="stylesheet" href="styles.css?v=0.11.19" />
   </head>
   <body>
     <main>
@@ -16,7 +16,7 @@
           <h1>Foraging Strategies</h1>
           <small class="subtitle">
             <span>Same arena. Different inference.</span>
-            <span class="version" aria-label="Version 0.11.18">· v0.11.18</span>
+            <span class="version" aria-label="Version 0.11.19">· v0.11.19</span>
             <a
               class="source"
               href="https://github.com/Kheyas/foraging-strategies"
@@ -93,8 +93,9 @@
           Metric
           <select id="metric">
             <option value="mass">Mean mass</option>
-            <option value="food">Food / second</option>
-            <option value="cost">Inference cost / second</option>
+            <option value="food">Food rate</option>
+            <option value="growth">Net growth</option>
+            <option value="respawn">Respawn rate</option>
           </select>
         </label>
       </div>
@@ -127,7 +128,7 @@
           when it covers at least 60% of the smaller blob. Seasons change the underlying
           reward structure: uniform food, recurring patches, a nutrient gradient, then a
           color-by-climate interaction. Stable mode preserves the uniform baseline; Try
-          seasons changes the world when you choose. This is an experimental sketch, not a
+          seasons changes the world when you choose. Growth and respawn rates average the last 10 simulated seconds. This is an experimental sketch, not a
           controlled benchmark. Local human play only; no LLM or networked multiplayer.
         </p>
         <p>
@@ -143,6 +144,6 @@
         </p>
       </details>
     </main>
-    <script src="simulation.js?v=0.11.18"></script>
+    <script src="simulation.js?v=0.11.19"></script>
   </body>
 </html>

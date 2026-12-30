@@ -1013,20 +1013,27 @@ function draw() {
 function groupMass(i) {
   return agents.filter((a) => a.type === i).reduce((s, a) => s + a.mass, 0) / 4;
 }
+const RATE_WINDOW_SECONDS = 10;
 function sampleHistory() {
   if (t + 1e-6 < nextHistory) return;
   for (let i = 0; i < 5; i++) {
     const h = histories[i],
       prev = h.at(-1),
       v = stats[i],
-      dt = prev ? Math.max(0.001, t - prev.t) : 1;
+      dt = prev ? Math.max(0.001, t - prev.t) : 1,
+      mass = groupMass(i),
+      anchor = h.findLast((p) => p.t <= t - RATE_WINDOW_SECONDS) ?? h[0],
+      windowDt = anchor ? Math.max(0.001, t - anchor.t) : 1;
     h.push({
       t,
-      mass: groupMass(i),
+      mass,
       food: prev ? (v.food - prev.totalFood) / dt / 4 : 0,
       cost: prev ? (v.cost - prev.totalCost) / dt / 4 : 0,
+      growth: anchor ? (mass - anchor.mass) / windowDt : 0,
+      respawn: anchor ? ((v.respawns - anchor.totalRespawns) / windowDt) * 60 : 0,
       totalFood: v.food,
       totalCost: v.cost,
+      totalRespawns: v.respawns,
     });
     if (h.length > 121) h.shift();
   }
@@ -1072,6 +1079,23 @@ function adaptiveModels() {
     return '<span title="Slot ' + (j + 1) + ": " + label + '">' + label + "</span>";
   }).join("");
 }
+const METRIC_NAMES = {
+  mass: "Mean mass",
+  food: "Food rate",
+  growth: "Net growth",
+  respawn: "Respawn rate",
+};
+function metricScale(values, name) {
+  const max = Math.max(0.1, ...values.map((v) => (name === "growth" ? Math.abs(v) : v)));
+  return name === "mass"
+    ? Math.max(30, Math.ceil(max / 10) * 10)
+    : Math.max(0.1, Math.ceil(max * 10) / 10);
+}
+function metricY(value, scale, name) {
+  return name === "growth"
+    ? 16.5 - clamp(value / scale, -1, 1) * 14.5
+    : 31 - clamp(value / scale, 0, 1) * 29;
+}
 function spark(h, i, scale) {
   const minT = histories[0][0]?.t ?? 0,
     maxT = Math.max(minT + 1, histories[0].at(-1)?.t ?? 0),
@@ -1080,7 +1104,7 @@ function spark(h, i, scale) {
         (p) =>
           (((p.t - minT) / (maxT - minT)) * 100).toFixed(2) +
           "," +
-          (31 - clamp(p[metric] / scale, 0, 1) * 29).toFixed(2),
+          metricY(p[metric], scale, metric).toFixed(2),
       )
       .join(" "),
     v = h.at(-1)?.[metric] ?? 0;
@@ -1089,8 +1113,12 @@ function spark(h, i, scale) {
     '<div class="sparkwrap"><svg class="spark" viewBox="0 0 100 34" preserveAspectRatio="none" role="img" aria-label="' +
     TYPES[i] +
     " " +
-    metric +
-    ' history"><path d="M0 31H100 M0 16H100" stroke="#354b3c" stroke-width=".6" vector-effect="non-scaling-stroke" fill="none"/><polyline points="' +
+    METRIC_NAMES[metric] +
+    ' history">' +
+    (metric === "growth"
+      ? '<path d="M0 2H100 M0 31H100" stroke="#354b3c" stroke-width=".6" vector-effect="non-scaling-stroke" fill="none"/><path class="zero-baseline" d="M0 16.5H100" stroke="#728c76" stroke-width=".9" stroke-dasharray="3 2" vector-effect="non-scaling-stroke" fill="none"/>'
+      : '<path d="M0 31H100 M0 16H100" stroke="#354b3c" stroke-width=".6" vector-effect="non-scaling-stroke" fill="none"/>') +
+    '<polyline points="' +
     points +
     '" fill="none" stroke="' +
     COLORS[i] +
@@ -1112,16 +1140,22 @@ function spark(h, i, scale) {
 function renderStats() {
   refreshSeason();
   sampleHistory();
-  let masses = TYPES.map((_, i) => groupMass(i)),
-    mx = Math.max(0.1, ...histories.flatMap((h) => h.map((p) => p[metric]))),
-    scale =
-      metric === "mass"
-        ? Math.max(30, Math.ceil(mx / 10) * 10)
-        : Math.max(0.1, Math.ceil(mx * 10) / 10);
+  const masses = TYPES.map((_, i) => groupMass(i)),
+    scale = metricScale(
+      histories.flatMap((h) => h.map((p) => p[metric])),
+      metric,
+    );
+  const unit = {
+    mass: " mass",
+    food: " food/s per agent",
+    growth: " mass/s per agent",
+    respawn: " /min per cohort",
+  }[metric];
   ui("trendscale").innerHTML =
-    "<span>Last 120s &middot; shared scale</span><span>0&ndash;" +
+    "<span>Last 120s &middot; shared scale</span><span>" +
+    (metric === "growth" ? "&minus;" + metricValue(scale, 1) + "&ndash;+" : "0&ndash;") +
     metricValue(scale, metric === "mass" ? 0 : 1) +
-    (metric === "mass" ? " mass" : " /s per agent") +
+    unit +
     "</span>";
   const focusedDetails = document.activeElement?.dataset?.strategy;
   ui("legend").innerHTML = TYPES.map((n, i) => {
