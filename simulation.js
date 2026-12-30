@@ -24,7 +24,7 @@ const rr = (a, b) => a + (b - a) * rnd();
 let histories = [],
   nextHistory = 0,
   metric = "mass",
-  openDetailsIndex = null,
+  showDetails = false,
   agents = [],
   pendingRespawns = [],
   food = [],
@@ -216,7 +216,6 @@ function reset() {
   clearAbsorptionVisuals();
   resetFieldRendering();
   godMode = false;
-  openDetailsIndex = null;
   refreshGodMode();
   seed = 20261230;
   t = 0;
@@ -1293,10 +1292,8 @@ function renderStats() {
     metricValue(scale, metric === "mass" ? 0 : 1) +
     unit +
     "</span>";
-  const focusedDetails = document.activeElement?.dataset?.strategy;
-  ui("legend").innerHTML = TYPES.map((n, i) => {
-    const expanded = openDetailsIndex === i;
-    return (
+  ui("legend").innerHTML = TYPES.map(
+    (n, i) =>
       '<div class="stat" style="--cohort:' +
       COLORS[i] +
       '"><b><span class="dot" style="background:' +
@@ -1311,23 +1308,9 @@ function renderStats() {
       DEFINITIONS[i] +
       "</div>" +
       spark(histories[i], i, scale) +
-      '<button type="button" class="stat-detail-toggle" data-strategy="' +
-      i +
-      '" aria-label="Details for ' +
+      '<div class="stat-secondary" aria-label="' +
       n +
-      '" title="Strategy details" aria-controls="strategy-details-' +
-      i +
-      '" aria-expanded="' +
-      expanded +
-      '">&#8943;</button>' +
-      '<div class="stat-details-panel" id="strategy-details-' +
-      i +
-      '" role="region" aria-label="' +
-      n +
-      ' details"' +
-      (expanded ? "" : " hidden") +
-      "><strong>Strategy details</strong>" +
-      '<div class="stat-meta">' +
+      ' details"><div class="stat-meta">' +
       statMetric("Food", stats[i].food) +
       statMetric("Cost", stats[i].cost) +
       statMetric("Respawns", stats[i].respawns) +
@@ -1340,14 +1323,8 @@ function renderStats() {
           adaptiveModels() +
           "</div>"
         : "") +
-      "</div></div>"
-    );
-  }).join("");
-  // Preserve native button focus across the live statistics refresh.
-  if (focusedDetails !== undefined)
-    ui("legend")
-      .querySelector?.('[data-strategy="' + focusedDetails + '"]')
-      ?.focus({ preventScroll: true });
+      "</div></div>",
+  ).join("");
   const top = masses.indexOf(Math.max(...masses));
   if (top !== lastLead) {
     lastLead = top;
@@ -1384,34 +1361,12 @@ function renderStats() {
     Math.floor(t) +
     "s";
 }
-function setOpenDetails(index, restoreFocus = false) {
-  openDetailsIndex = index;
-  renderStats();
-  if (restoreFocus !== false)
-    ui("legend")
-      .querySelector?.('[data-strategy="' + restoreFocus + '"]')
-      ?.focus({ preventScroll: true });
-}
-ui("legend").addEventListener("click", (e) => {
-  const button = e.target.closest?.(".stat-detail-toggle");
-  if (!button) return;
-  const index = Number(button.dataset.strategy);
-  setOpenDetails(openDetailsIndex === index ? null : index, index);
-});
-document.addEventListener?.("click", (e) => {
-  if (
-    openDetailsIndex === null ||
-    e.target.closest?.(".stat-detail-toggle,.stat-details-panel")
-  )
-    return;
-  setOpenDetails(null);
-});
-document.addEventListener?.("keydown", (e) => {
-  if (e.key !== "Escape" || openDetailsIndex === null) return;
-  e.preventDefault();
-  const previous = openDetailsIndex;
-  setOpenDetails(null, previous);
-});
+// A single stable native button toggles the detailed overview for every cohort.
+ui("details-toggle").onclick = () => {
+  showDetails = !showDetails;
+  ui("details-toggle").setAttribute("aria-pressed", String(showDetails));
+  ui("legend").classList.toggle("is-detailed", showDetails);
+};
 ui("godmode").onclick = () => {
   godMode = !godMode;
   refreshGodMode();
