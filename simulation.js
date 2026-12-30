@@ -212,6 +212,7 @@ function refreshSeason() {
     : "Stable<small>Uniform nutrition · tiered fees</small>";
 }
 function reset() {
+  clearAbsorptionVisuals();
   seed = 20261230;
   t = 0;
   seasonStart = 0;
@@ -242,7 +243,8 @@ function reset() {
   tryPendingRespawns();
   food = seedFood(220);
   ui("join").textContent = "Join arena";
-  ui("hint").textContent = "Watch inference methods compete. Join to steer with mouse or touch.";
+  ui("hint").textContent =
+    "Watch inference methods compete. Join to steer with mouse or touch.";
   sampleHistory();
   renderStats();
   draw();
@@ -479,6 +481,7 @@ function step(dt) {
       let big = a.mass > b.mass ? a : b,
         small = big === a ? b : a;
       if (canAbsorb(big, small)) {
+        recordAbsorption(big, small);
         big.mass += small.mass * 0.65;
         dead.add(small);
       }
@@ -510,6 +513,66 @@ function inferenceFee(brain) {
 }
 function brainInterval(b) {
   return 0.55;
+}
+// Absorption visuals use render-clock milliseconds only. They are never part of physics.
+const ABSORPTION_DURATION_MS = 240,
+  GROWTH_DURATION_MS = 180,
+  MAX_ABSORPTION_GHOSTS = 32;
+let visualClock = 0,
+  absorptionGhosts = [],
+  growthVisuals = new WeakMap();
+function clearAbsorptionVisuals() {
+  absorptionGhosts = [];
+  growthVisuals = new WeakMap();
+}
+function blobColor(a) {
+  return a.type === 5 ? "#fff" : COLORS[a.type];
+}
+function easeOut(t) {
+  return 1 - (1 - t) ** 3;
+}
+function displayedRadius(a) {
+  const growth = growthVisuals.get(a),
+    actual = radius(a);
+  if (!growth) return actual;
+  const progress = clamp((visualClock - growth.start) / GROWTH_DURATION_MS, 0, 1);
+  if (progress >= 1) {
+    growthVisuals.delete(a);
+    return actual;
+  }
+  return growth.from + (actual - growth.from) * easeOut(progress);
+}
+function recordAbsorption(eater, victim) {
+  // Capture the victim before its removal and the eater before its mass changes.
+  const from = displayedRadius(eater);
+  growthVisuals.set(eater, { from, start: visualClock });
+  if (absorptionGhosts.length >= MAX_ABSORPTION_GHOSTS) absorptionGhosts.shift();
+  absorptionGhosts.push({
+    x: victim.x,
+    y: victim.y,
+    r: displayedRadius(victim),
+    color: blobColor(victim),
+    eater,
+    start: visualClock,
+  });
+}
+function drawAbsorptionGhosts() {
+  absorptionGhosts = absorptionGhosts.filter(
+    (g) => visualClock - g.start < ABSORPTION_DURATION_MS,
+  );
+  for (const g of absorptionGhosts) {
+    const progress = clamp((visualClock - g.start) / ABSORPTION_DURATION_MS, 0, 1),
+      move = easeOut(progress);
+    const x = g.x + (g.eater.x - g.x) * move,
+      y = g.y + (g.eater.y - g.y) * move,
+      r = g.r * (1 - move);
+    ctx.globalAlpha = 0.85 * (1 - progress);
+    ctx.fillStyle = g.color;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
 }
 function draw() {
   ctx.fillStyle = mode ? SEASONS[seasonIndex()].bg : "#132119";
@@ -550,8 +613,8 @@ function draw() {
     ctx.fill();
   }
   for (const a of agents.concat(player ? [player] : [])) {
-    let r = radius(a),
-      color = a.type === 5 ? "#fff" : COLORS[a.type];
+    let r = displayedRadius(a),
+      color = blobColor(a);
     ctx.fillStyle = color;
     ctx.globalAlpha = 0.22;
     ctx.beginPath();
@@ -586,6 +649,7 @@ function draw() {
       ctx.stroke();
     }
   }
+  drawAbsorptionGhosts();
 }
 // Normalize to four cohort slots, counting temporarily vacant slots as zero mass.
 function groupMass(i) {
@@ -854,6 +918,7 @@ ui("reset").onclick = () => {
 setSpeed(1);
 // The first actual overrun latches the ceiling; one additional manual doubling is allowed.
 function frame(ms) {
+  visualClock = ms;
   if (!last) last = ms;
   let delta = Math.max(0, Math.min(0.1, (ms - last) / 1000));
   last = ms;
