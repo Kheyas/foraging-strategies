@@ -260,7 +260,7 @@ function radius(a) {
 function moveSpeed(m) {
   return 92 / (1 + Math.sqrt(Math.max(0, m)) / 14);
 }
-const ABSORB_AREA = 0.7,
+const ABSORB_AREA = 0.6,
   MASS_RATIO = 1.1;
 function overlapFraction(big, small) {
   const R = radius(big),

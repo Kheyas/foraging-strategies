@@ -7,7 +7,7 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Foraging Strategies</title>
-    <link rel="stylesheet" href="styles.css?v=0.11.10" />
+    <link rel="stylesheet" href="styles.css?v=0.11.11" />
   </head>
   <body>
     <main>
@@ -16,7 +16,7 @@
           <h1>Foraging Strategies</h1>
           <small class="subtitle">
             <span>Same arena. Different inference.</span>
-            <span class="version" aria-label="Version 0.11.10">· v0.11.10</span>
+            <span class="version" aria-label="Version 0.11.11">· v0.11.11</span>
             <a
               class="source"
               href="https://github.com/Kheyas/foraging-strategies"
@@ -125,7 +125,8 @@
           All use the same action and perception interface. Stable uses tiered illustrative
           mass costs; Seasons uses equal costs (0.10 mass per simulated second) to compare
           inference methods independently of the fee assumptions. Larger blobs also need
-          more food to cover their size-dependent upkeep. Seasons change the underlying
+          more food to cover their size-dependent upkeep. A larger blob absorbs a smaller one
+          when it covers at least 60% of the smaller blob. Seasons change the underlying
           reward structure: uniform food, recurring patches, a nutrient gradient, then a
           color-by-climate interaction. Stable mode preserves the uniform baseline; Try
           seasons changes the world when you choose. This is an experimental sketch, not a
@@ -144,6 +145,6 @@
         </p>
       </details>
     </main>
-    <script src="simulation.js?v=0.11.10"></script>
+    <script src="simulation.js?v=0.11.11"></script>
   </body>
 </html>
