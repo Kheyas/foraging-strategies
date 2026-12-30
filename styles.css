@@ -494,12 +494,13 @@ p {
 
 .godmode {
   display: inline-flex;
-  flex: 0 0 24px;
-  width: 24px;
+  flex: 0 0 76px;
+  width: 76px;
   height: 24px;
   min-height: 24px;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
+  gap: 4px;
   padding: 4px;
   background: transparent;
   border: 0;
@@ -518,4 +519,13 @@ p {
 .godmode[aria-pressed="true"] {
   color: #f2c56b;
   background: #f2c56b20;
+}
+
+.godmode-label {
+  font-size: 10px;
+  white-space: nowrap;
+  visibility: hidden;
+}
+.godmode[aria-pressed="true"] .godmode-label {
+  visibility: visible;
 }

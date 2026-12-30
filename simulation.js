@@ -214,6 +214,7 @@ function refreshSeason() {
 }
 function reset() {
   clearAbsorptionVisuals();
+  resetFieldRendering();
   godMode = false;
   refreshGodMode();
   seed = 20261230;
@@ -530,14 +531,24 @@ const ABSORPTION_DURATION_MS = 240,
   MAX_ABSORPTION_GHOSTS = 32,
   MAX_FIELD_PIXELS = 48000,
   MAX_FIELD_CHECKS = 160000,
-  MIN_FIELD_SCALE = 0.4;
+  MIN_FIELD_SCALE = 0.05,
+  FIELD_RECOVERY_SCALE = 0.12,
+  FIELD_TRANSITION_MS = 200,
+  FIELD_RECOVERY_MS = 450;
 let visualClock = 0,
   absorptionGhosts = [],
   growthVisuals = new WeakMap(),
   fieldCanvas = null,
   fieldContext = null,
   fieldImage = null,
-  renderOverrun = false;
+  renderOverrun = false,
+  overloadUntil = 0,
+  visualLinks = new WeakMap(),
+  fieldCache = new Map(),
+  fieldBudgetBlocked = false,
+  fieldFadeStart = 0,
+  fieldRecoverySince = null,
+  fieldRestoredAt = -Infinity;
 function clearAbsorptionVisuals() {
   absorptionGhosts = [];
   growthVisuals = new WeakMap();
@@ -561,7 +572,7 @@ function displayedRadius(a) {
 }
 function recordAbsorption(eater, victim) {
   // Capture the victim before its removal and the eater before its mass changes.
-  if (simpleRendering()) return;
+  if (simpleRendering() || fieldBudgetBlocked) return;
   const from = displayedRadius(eater);
   growthVisuals.set(eater, { from, start: visualClock });
   if (absorptionGhosts.length >= MAX_ABSORPTION_GHOSTS) absorptionGhosts.shift();
@@ -580,31 +591,74 @@ function recordAbsorption(eater, victim) {
 function visualInfluence(r) {
   return r + Math.min(20, Math.max(5, r * 0.34));
 }
-function fieldsOverlap(a, b) {
+function fieldReach(a, b) {
+  const big = Math.max(a.r, b.r),
+    small = Math.min(a.r, b.r),
+    defaultGap = visualInfluence(a.r) + visualInfluence(b.r) - a.r - b.r;
+  return a.r + b.r + (big / small > 3.5 ? Math.min(defaultGap, small * 0.65) : defaultGap);
+}
+function fieldsOverlap(a, b, held = false) {
+  const reach = fieldReach(a, b),
+    small = Math.min(a.r, b.r);
+  return D(a, b) < reach + (held ? Math.min(5, Math.max(2, small * 0.15)) : 0);
+}
+// Enter at the ordinary limits, leave only beyond a small hysteresis margin.
+function comparableVisualRadii(a, b, held = false) {
   const big = Math.max(a.r, b.r),
     small = Math.min(a.r, b.r);
-  const defaultGap = visualInfluence(a.r) + visualInfluence(b.r) - a.r - b.r;
-  // Disproportionate but still ordinary blobs get a shorter reach based on
-  // the smaller radius, so a large body cannot pull a long narrow extension.
-  const gap = big / small > 3.5 ? Math.min(defaultGap, small * 0.65) : defaultGap;
-  return D(a, b) < a.r + b.r + gap;
+  return small > 0 && big <= H * (held ? 0.42 : 0.4) && big / small <= (held ? 7.5 : 7);
 }
-// Only geometrically extreme bodies and very unequal pairs stay separate.
-function comparableVisualRadii(a, b) {
-  const big = Math.max(a.r, b.r),
-    small = Math.min(a.r, b.r);
-  return small > 0 && big <= H * 0.4 && big / small <= 7;
-}
-function eligibleMetaballPair(a, b) {
+function eligibleMetaballPair(a, b, held = false) {
   return (
-    comparableVisualRadii(a, b) &&
+    comparableVisualRadii(a, b, held) &&
     Math.max(a.agent.mass, b.agent.mass) >=
-      Math.min(a.agent.mass, b.agent.mass) * MASS_RATIO
+      Math.min(a.agent.mass, b.agent.mass) * (held ? 1.07 : MASS_RATIO)
   );
+}
+function linkStrength(a, b) {
+  let links = visualLinks.get(a.agent);
+  if (!links) {
+    links = new WeakMap();
+    visualLinks.set(a.agent, links);
+  }
+  let state = links.get(b.agent);
+  if (!state) {
+    state = { target: false, strength: 0, last: visualClock };
+    links.set(b.agent, state);
+  }
+  const elapsed = Math.max(0, Math.min(FIELD_TRANSITION_MS, visualClock - state.last));
+  state.last = visualClock;
+  // Once linked, overlapping reasonable bodies do not lose their blend merely
+  // because mass ordering or the eligibility ratio changes during contact.
+  const touching = D(a, b) <= radius(a.agent) + radius(b.agent);
+  const heldContact =
+    (state.target || state.strength > 0) && touching && comparableVisualRadii(a, b, true);
+  const active =
+    heldContact ||
+    (eligibleMetaballPair(a, b, state.target) && fieldsOverlap(a, b, state.target));
+  state.target = active;
+  state.strength = clamp(
+    state.strength + ((active ? 1 : -1) * elapsed) / FIELD_TRANSITION_MS,
+    0,
+    1,
+  );
+  // Already-separated shapes have no visible neck, so do not allocate a huge ROI.
+  if (D(a, b) > fieldReach(a, b) + Math.max(12, Math.min(a.r, b.r) * 0.8))
+    state.strength = 0;
+  return state.strength;
+}
+function resetFieldRendering() {
+  visualLinks = new WeakMap();
+  fieldCache.clear();
+  fieldBudgetBlocked = false;
+  fieldRecoverySince = null;
+  fieldRestoredAt = -Infinity;
+  overloadUntil = 0;
 }
 function simpleRendering() {
   return (
-    (Number.isFinite(deviceLimit) && speed >= deviceLimit) || (renderOverrun && speed >= 8)
+    (Number.isFinite(deviceLimit) && speed >= deviceLimit) ||
+    (speed >= 8 && (renderOverrun || visualClock < overloadUntil))
   );
 }
 function circleVisual(a) {
@@ -655,22 +709,82 @@ function evaluateField(nodes, x, y) {
     ? { sum, red: red / sum, green: green / sum, blue: blue / sum }
     : { sum: 0, red: 0, green: 0, blue: 0 };
 }
-function drawFieldGroup(group, budget) {
+function fieldBounds(group) {
   const nodes = fieldNodes(group),
     left = Math.max(0, Math.floor(Math.min(...nodes.map((a) => a.x - a.reach)))),
     top = Math.max(0, Math.floor(Math.min(...nodes.map((a) => a.y - a.reach))));
   const right = Math.min(W, Math.ceil(Math.max(...nodes.map((a) => a.x + a.reach)))),
     bottom = Math.min(H, Math.ceil(Math.max(...nodes.map((a) => a.y + a.reach))));
-  const width = right - left,
-    height = bottom - top,
-    area = width * height;
-  if (width <= 0 || height <= 0) return true;
+  const width = Math.max(0, right - left),
+    height = Math.max(0, bottom - top);
+  return { nodes, left, top, width, height, area: width * height };
+}
+function planFieldRendering(groups) {
+  const plans = groups
+    .filter((g) => g.length > 1 && g.blendAlpha > 0)
+    .map((group) => ({ group, ...fieldBounds(group) }));
+  const area = plans.reduce((sum, p) => sum + p.area, 0),
+    checks = plans.reduce((sum, p) => sum + p.area * p.nodes.length, 0);
   const scale = Math.min(
     1,
-    Math.sqrt(budget.pixels / area),
-    Math.sqrt(budget.checks / (area * nodes.length)),
+    Math.sqrt(MAX_FIELD_PIXELS / Math.max(1, area)),
+    Math.sqrt(MAX_FIELD_CHECKS / Math.max(1, checks)),
   );
-  if (scale < MIN_FIELD_SCALE) return false;
+  return { plans, scale };
+}
+function cacheField(plan, w, h, nextCache, opacity) {
+  const live = plan.group.filter((a) => a.agent);
+  if (!live.length) return;
+  const key = live.map((a) => (a.agent.type === 5 ? "player" : a.agent.slot)).join(",");
+  let entry = fieldCache.get(key);
+  if (!entry) {
+    const canvas = document.createElement("canvas");
+    entry = { canvas, context: canvas.getContext("2d") };
+  }
+  if (!entry.context) return;
+  if (entry.canvas.width !== w || entry.canvas.height !== h) {
+    entry.canvas.width = w;
+    entry.canvas.height = h;
+  }
+  entry.context.clearRect(0, 0, w, h);
+  entry.context.drawImage(fieldCanvas, 0, 0);
+  Object.assign(entry, {
+    left: plan.left,
+    top: plan.top,
+    width: plan.width,
+    height: plan.height,
+    opacity,
+    members: live.map((a) => a.agent),
+    cx: live.reduce((s, a) => s + a.x, 0) / live.length,
+    cy: live.reduce((s, a) => s + a.y, 0) / live.length,
+  });
+  nextCache.set(key, entry);
+}
+function drawCachedFields(live) {
+  const opacity = 1 - clamp((visualClock - fieldFadeStart) / FIELD_TRANSITION_MS, 0, 1);
+  if (opacity <= 0) {
+    fieldCache.clear();
+    return;
+  }
+  const living = new Set(live.map((a) => a.agent));
+  for (const entry of fieldCache.values()) {
+    if (!entry.members.every((a) => living.has(a))) continue;
+    const cx = entry.members.reduce((s, a) => s + a.x, 0) / entry.members.length,
+      cy = entry.members.reduce((s, a) => s + a.y, 0) / entry.members.length;
+    ctx.globalAlpha = opacity * entry.opacity;
+    ctx.drawImage(
+      entry.canvas,
+      entry.left + cx - entry.cx,
+      entry.top + cy - entry.cy,
+      entry.width,
+      entry.height,
+    );
+  }
+  ctx.globalAlpha = 1;
+}
+function drawFieldGroup(plan, budget, scale, opacity, nextCache) {
+  const { nodes, left, top, width, height } = plan;
+  if (width <= 0 || height <= 0) return true;
   const w = Math.max(1, Math.floor(width * scale)),
     h = Math.max(1, Math.floor(height * scale)),
     pixels = w * h;
@@ -712,8 +826,10 @@ function drawFieldGroup(group, budget) {
       data[k + 3] = 255 * alpha;
     }
   fieldContext.putImageData(fieldImage, 0, 0);
-  ctx.globalAlpha = 1;
+  ctx.globalAlpha = opacity;
   ctx.drawImage(fieldCanvas, left, top, width, height);
+  ctx.globalAlpha = 1;
+  cacheField(plan, w, h, nextCache, opacity);
   return true;
 }
 function visualComponents(live, ghosts) {
@@ -727,25 +843,33 @@ function visualComponents(live, ghosts) {
     }
     return i;
   }
-  function join(i, j) {
+  const links = [];
+  function join(i, j, strength) {
     const a = root(i),
       b = root(j);
     if (a !== b) parent[b] = a;
+    links.push({ i, strength });
   }
   for (let i = 0; i < live.length; i++)
-    for (let j = i + 1; j < live.length; j++)
-      if (eligibleMetaballPair(live[i], live[j]) && fieldsOverlap(live[i], live[j]))
-        join(i, j);
+    for (let j = i + 1; j < live.length; j++) {
+      const strength = linkStrength(live[i], live[j]);
+      if (strength > 0) join(i, j, strength);
+    }
   for (let i = 0; i < ghosts.length; i++) {
     const j = byAgent.get(ghosts[i].eater);
     if (j !== undefined && comparableVisualRadii(live[j], ghosts[i]))
-      join(j, live.length + i);
+      join(j, live.length + i, 1);
   }
   const groups = new Map();
   for (let i = 0; i < nodes.length; i++) {
     const r = root(i);
     if (!groups.has(r)) groups.set(r, []);
     groups.get(r).push(nodes[i]);
+  }
+  for (const group of groups.values()) group.blendAlpha = 0;
+  for (const link of links) {
+    const group = groups.get(root(link.i));
+    group.blendAlpha = Math.max(group.blendAlpha, link.strength);
   }
   return [...groups.values()];
 }
@@ -755,13 +879,15 @@ function drawBlobVisuals() {
     agent,
     x: agent.x,
     y: agent.y,
-    r: simple ? radius(agent) : displayedRadius(agent),
+    r: simple || fieldBudgetBlocked ? radius(agent) : displayedRadius(agent),
     color: blobColor(agent),
   }));
   // At the learned device ceiling (or an overrun at high speed), use plain
   // circles automatically. Resuming slower speed restores the visual field.
   if (simple) {
     clearAbsorptionVisuals();
+    visualLinks = new WeakMap();
+    fieldCache.clear();
     for (const a of live) circleVisual(a);
     return live;
   }
@@ -785,11 +911,46 @@ function drawBlobVisuals() {
         eater: g.eater,
       });
   }
-  const budget = { pixels: MAX_FIELD_PIXELS, checks: MAX_FIELD_CHECKS };
-  for (const group of visualComponents(live, ghosts)) {
-    if (group.length > 1 && drawFieldGroup(group, budget)) continue;
-    for (const a of group) if (a.agent) circleVisual(a);
+  const groups = visualComponents(live, ghosts),
+    plan = planFieldRendering(groups);
+  if (!fieldBudgetBlocked && plan.scale < MIN_FIELD_SCALE) {
+    fieldBudgetBlocked = true;
+    fieldFadeStart = visualClock;
+    fieldRecoverySince = null;
   }
+  if (fieldBudgetBlocked) {
+    if (plan.scale >= FIELD_RECOVERY_SCALE) {
+      if (fieldRecoverySince === null) fieldRecoverySince = visualClock;
+      if (visualClock - fieldRecoverySince >= FIELD_RECOVERY_MS) {
+        fieldBudgetBlocked = false;
+        fieldRecoverySince = null;
+        fieldRestoredAt = visualClock;
+      }
+    } else fieldRecoverySince = null;
+    if (fieldBudgetBlocked) {
+      clearAbsorptionVisuals();
+      for (const a of live) circleVisual(a);
+      drawCachedFields(live);
+      return live;
+    }
+  }
+  const scale = Math.max(MIN_FIELD_SCALE, Math.floor(plan.scale * 100) / 100),
+    budget = { pixels: MAX_FIELD_PIXELS, checks: MAX_FIELD_CHECKS },
+    nextCache = new Map(),
+    restoration = clamp((visualClock - fieldRestoredAt) / FIELD_TRANSITION_MS, 0, 1);
+  const byGroup = new Map(plan.plans.map((p) => [p.group, p]));
+  for (const group of groups) {
+    const p = byGroup.get(group),
+      opacity = group.blendAlpha * restoration;
+    if (!p || opacity < 0.999) for (const a of group) if (a.agent) circleVisual(a);
+    if (p && opacity > 0 && !drawFieldGroup(p, budget, scale, opacity, nextCache)) {
+      if (opacity >= 0.999) for (const a of group) if (a.agent) circleVisual(a);
+      fieldBudgetBlocked = true;
+      fieldFadeStart = visualClock;
+      fieldRecoverySince = null;
+    }
+  }
+  if (!fieldBudgetBlocked) fieldCache = nextCache;
   return live;
 }
 function draw() {
@@ -1129,6 +1290,7 @@ function setSpeed(next) {
   speed = Math.max(0.125, next);
   if (speed !== previous) {
     renderOverrun = false;
+    overloadUntil = 0;
     acc = 0;
     measuredTime = 0;
     measuredSim = 0;
@@ -1139,6 +1301,7 @@ function setSpeed(next) {
 function clearDeviceLimit() {
   deviceLimit = Infinity;
   renderOverrun = false;
+  overloadUntil = 0;
   acc = 0;
   measuredTime = 0;
   measuredSim = 0;
@@ -1181,6 +1344,7 @@ function frame(ms) {
       acc + STEP_EPS >= STEP_SECONDS ||
       performance.now() - begin > FRAME_BUDGET;
     renderOverrun = overrun;
+    if (overrun && speed >= 8) overloadUntil = visualClock + FIELD_RECOVERY_MS;
     if (overrun && !Number.isFinite(deviceLimit)) deviceLimit = speed;
     measuredTime += delta;
     measuredSim += t - before;
