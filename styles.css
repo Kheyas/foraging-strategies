@@ -262,9 +262,10 @@ p {
   font-size: 12px;
 }
 @media (max-width: 600px) {
+  .overlay,
   .seasonbadge {
-    top: 40px;
-    right: 7px;
+    max-width: calc(50% - 15px);
+    overflow-wrap: anywhere;
   }
   .seasonbadge small {
     font-size: 11px;
