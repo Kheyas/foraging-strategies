@@ -542,6 +542,7 @@ let visualClock = 0,
   fieldCanvas = null,
   fieldContext = null,
   fieldImage = null,
+  contourSamples = null,
   renderOverrun = false,
   overloadUntil = 0,
   visualLinks = new WeakMap(),
@@ -636,10 +637,12 @@ function linkStrength(a, b) {
     (state.target || state.strength > 0) && touching && comparableVisualRadii(a, b, true);
   const active =
     heldContact ||
-    (eligibleMetaballPair(a, b, state.target) && fieldsOverlap(a, b, state.target));
+    (eligibleMetaballPair(a, b, state.target) &&
+      (touching || fieldsOverlap(a, b, state.target)));
   state.target = active;
   state.strength = clamp(
-    state.strength + ((active ? 1 : -1) * elapsed) / FIELD_TRANSITION_MS,
+    state.strength +
+      ((active ? 1 : -1) * elapsed) / (active && touching ? 110 : FIELD_TRANSITION_MS),
     0,
     1,
   );
@@ -692,13 +695,19 @@ function fieldNodes(group) {
     };
   });
 }
-function evaluateField(nodes, x, y) {
+function evaluateField(nodes, x, y, extendColor = false) {
   let sum = 0,
     red = 0,
     green = 0,
-    blue = 0;
+    blue = 0,
+    nearest = null,
+    nearestDistance = Infinity;
   for (const a of nodes) {
     const d2 = (x - a.x) ** 2 + (y - a.y) ** 2;
+    if (extendColor && d2 < nearestDistance) {
+      nearestDistance = d2;
+      nearest = a.rgb;
+    }
     if (d2 >= a.reach2) continue;
     const f = ((a.reach - Math.sqrt(d2)) / a.margin) ** 2 * a.weight;
     sum += f;
@@ -708,7 +717,87 @@ function evaluateField(nodes, x, y) {
   }
   return sum > 0
     ? { sum, red: red / sum, green: green / sum, blue: blue / sum }
-    : { sum: 0, red: 0, green: 0, blue: 0 };
+    : { sum: 0, red: nearest?.[0] ?? 0, green: nearest?.[1] ?? 0, blue: nearest?.[2] ?? 0 };
+}
+// A low-resolution color field is cheap, but scaling its alpha creates blocky
+// edges. Interpolate the threshold contour with marching squares, then clip
+// the color texture against a full-resolution, rounded vector silhouette.
+function fieldContour(samples, w, h, left, top, px, py) {
+  if (typeof Path2D !== "function") return null;
+  const vertices = new Map(),
+    edges = new Map(),
+    value = (x, y) => (x >= 0 && x < w && y >= 0 && y < h ? samples[y * w + x] : 0);
+  function crossing(x1, y1, x2, y2, v1, v2) {
+    const key =
+      x1 === x2 ? "v" + x1 + "," + Math.min(y1, y2) : "h" + Math.min(x1, x2) + "," + y1;
+    if (!vertices.has(key)) {
+      const f = clamp((1 - v1) / (v2 - v1), 0, 1);
+      vertices.set(key, {
+        x: left + (x1 + 0.5 + (x2 - x1) * f) * px,
+        y: top + (y1 + 0.5 + (y2 - y1) * f) * py,
+      });
+    }
+    return key;
+  }
+  function connect(a, b) {
+    if (!edges.has(a)) edges.set(a, []);
+    if (!edges.has(b)) edges.set(b, []);
+    edges.get(a).push(b);
+    edges.get(b).push(a);
+  }
+  // Padded zero samples close loops that touch the clipped canvas boundary.
+  for (let y = -1; y < h; y++)
+    for (let x = -1; x < w; x++) {
+      const tl = value(x, y),
+        tr = value(x + 1, y),
+        br = value(x + 1, y + 1),
+        bl = value(x, y + 1),
+        inside = [tl >= 1, tr >= 1, br >= 1, bl >= 1];
+      const keys = [];
+      if (inside[0] !== inside[1]) keys.push(crossing(x, y, x + 1, y, tl, tr));
+      if (inside[1] !== inside[2]) keys.push(crossing(x + 1, y, x + 1, y + 1, tr, br));
+      if (inside[2] !== inside[3]) keys.push(crossing(x, y + 1, x + 1, y + 1, bl, br));
+      if (inside[3] !== inside[0]) keys.push(crossing(x, y, x, y + 1, tl, bl));
+      if (keys.length === 2) connect(keys[0], keys[1]);
+      else if (keys.length === 4) {
+        const center = (tl + tr + br + bl) / 4 >= 1;
+        if (inside[0] === center) {
+          connect(keys[0], keys[1]);
+          connect(keys[2], keys[3]);
+        } else {
+          connect(keys[0], keys[3]);
+          connect(keys[1], keys[2]);
+        }
+      }
+    }
+  const path = new Path2D(),
+    visited = new Set();
+  let loops = 0;
+  for (const start of edges.keys()) {
+    if (visited.has(start)) continue;
+    const loop = [];
+    let current = start,
+      previous = null;
+    while (current !== undefined && !visited.has(current)) {
+      visited.add(current);
+      loop.push(vertices.get(current));
+      const next = edges.get(current)?.find((k) => k !== previous);
+      previous = current;
+      current = next;
+    }
+    if (current !== start || loop.length < 3) continue;
+    const last = loop.at(-1),
+      first = loop[0];
+    path.moveTo((last.x + first.x) / 2, (last.y + first.y) / 2);
+    for (let i = 0; i < loop.length; i++) {
+      const p = loop[i],
+        next = loop[(i + 1) % loop.length];
+      path.quadraticCurveTo(p.x, p.y, (p.x + next.x) / 2, (p.y + next.y) / 2);
+    }
+    path.closePath();
+    loops++;
+  }
+  return loops ? path : null;
 }
 function fieldBounds(group) {
   const nodes = fieldNodes(group),
@@ -733,7 +822,7 @@ function planFieldRendering(groups) {
   );
   return { plans, scale };
 }
-function cacheField(plan, w, h, nextCache, opacity) {
+function cacheField(plan, w, h, nextCache, opacity, contour) {
   const live = plan.group.filter((a) => a.agent);
   if (!live.length) return;
   const key = live.map((a) => (a.agent.type === 5 ? "player" : a.agent.slot)).join(",");
@@ -755,6 +844,7 @@ function cacheField(plan, w, h, nextCache, opacity) {
     width: plan.width,
     height: plan.height,
     opacity,
+    contour,
     members: live.map((a) => a.agent),
     cx: live.reduce((s, a) => s + a.x, 0) / live.length,
     cy: live.reduce((s, a) => s + a.y, 0) / live.length,
@@ -773,13 +863,20 @@ function drawCachedFields(live) {
     const cx = entry.members.reduce((s, a) => s + a.x, 0) / entry.members.length,
       cy = entry.members.reduce((s, a) => s + a.y, 0) / entry.members.length;
     ctx.globalAlpha = opacity * entry.opacity;
-    ctx.drawImage(
-      entry.canvas,
-      entry.left + cx - entry.cx,
-      entry.top + cy - entry.cy,
-      entry.width,
-      entry.height,
-    );
+    if (entry.contour) {
+      ctx.save();
+      ctx.translate(cx - entry.cx, cy - entry.cy);
+      ctx.clip(entry.contour, "evenodd");
+      ctx.drawImage(entry.canvas, entry.left, entry.top, entry.width, entry.height);
+      ctx.restore();
+    } else
+      ctx.drawImage(
+        entry.canvas,
+        entry.left + cx - entry.cx,
+        entry.top + cy - entry.cy,
+        entry.width,
+        entry.height,
+      );
   }
   ctx.globalAlpha = 1;
 }
@@ -811,13 +908,18 @@ function drawFieldGroup(plan, budget, scale, opacity, nextCache) {
     py = height / h,
     minMargin = Math.min(...nodes.map((a) => a.margin)),
     edge = Math.max(0.06, Math.min(0.35, (Math.max(px, py) * 0.85) / minMargin));
+  const vectorEdge = Math.max(px, py) > 1.5 && typeof Path2D === "function";
+  if (vectorEdge && (!contourSamples || contourSamples.length < pixels))
+    contourSamples = new Float32Array(pixels);
   for (let j = 0, k = 0; j < h; j++)
     for (let i = 0; i < w; i++, k += 4) {
       const { sum, red, green, blue } = evaluateField(
         nodes,
         left + (i + 0.5) * px,
         top + (j + 0.5) * py,
+        vectorEdge,
       );
+      if (vectorEdge) contourSamples[k / 4] = sum;
       // Crisp, subpixel anti-aliased exterior edge; color is one weighted mixture, so
       // three-way intersections cannot overpaint one another or leave inner seams.
       const alpha = clamp((sum - 1) / edge + 0.5, 0, 1);
@@ -826,11 +928,18 @@ function drawFieldGroup(plan, budget, scale, opacity, nextCache) {
       data[k + 2] = blue;
       data[k + 3] = 255 * alpha;
     }
+  const contour = vectorEdge ? fieldContour(contourSamples, w, h, left, top, px, py) : null;
+  if (contour) for (let k = 3; k < data.length; k += 4) data[k] = 255;
   fieldContext.putImageData(fieldImage, 0, 0);
   ctx.globalAlpha = opacity;
-  ctx.drawImage(fieldCanvas, left, top, width, height);
+  if (contour) {
+    ctx.save();
+    ctx.clip(contour, "evenodd");
+    ctx.drawImage(fieldCanvas, left, top, width, height);
+    ctx.restore();
+  } else ctx.drawImage(fieldCanvas, left, top, width, height);
   ctx.globalAlpha = 1;
-  cacheField(plan, w, h, nextCache, opacity);
+  cacheField(plan, w, h, nextCache, opacity, contour);
   return true;
 }
 function visualComponents(live, ghosts) {
@@ -874,6 +983,26 @@ function visualComponents(live, ghosts) {
   }
   return [...groups.values()];
 }
+// During absorption growth the visual radius can briefly lag the true radius.
+// Keep genuinely touching eligible pairs visually in contact without changing physics.
+function stabilizeContactVisuals(live) {
+  for (let i = 0; i < live.length; i++)
+    for (let j = i + 1; j < live.length; j++) {
+      const a = live[i],
+        b = live[j];
+      if (!eligibleMetaballPair(a, b, true)) continue;
+      const distance = D(a, b),
+        ra = radius(a.agent),
+        rb = radius(b.agent);
+      if (distance > ra + rb) continue;
+      let missing = distance - a.r - b.r;
+      if (missing <= 0) continue;
+      const growA = Math.min(missing, Math.max(0, ra - a.r));
+      a.r += growA;
+      missing -= growA;
+      b.r += Math.min(missing, Math.max(0, rb - b.r));
+    }
+}
 function drawBlobVisuals() {
   const simple = simpleRendering();
   const live = agents.concat(player ? [player] : []).map((agent) => ({
@@ -892,6 +1021,7 @@ function drawBlobVisuals() {
     for (const a of live) circleVisual(a);
     return live;
   }
+  stabilizeContactVisuals(live);
   const byAgent = new Map(live.map((a) => [a.agent, a])),
     ghosts = [];
   absorptionGhosts = absorptionGhosts.filter(
@@ -912,8 +1042,14 @@ function drawBlobVisuals() {
         eater: g.eater,
       });
   }
-  const groups = visualComponents(live, ghosts),
+  let groups = visualComponents(live, ghosts),
     plan = planFieldRendering(groups);
+  // Optional fading victims are the first visual work to give up. Keep live
+  // touching components together at reduced resolution instead of dropping them.
+  if (ghosts.length && plan.scale < MIN_FIELD_SCALE) {
+    groups = visualComponents(live, []);
+    plan = planFieldRendering(groups);
+  }
   if (!fieldBudgetBlocked && plan.scale < MIN_FIELD_SCALE) {
     fieldBudgetBlocked = true;
     fieldFadeStart = visualClock;
