@@ -629,15 +629,13 @@ function linkStrength(a, b) {
   }
   const elapsed = Math.max(0, Math.min(FIELD_TRANSITION_MS, visualClock - state.last));
   state.last = visualClock;
-  // Once linked, overlapping reasonable bodies do not lose their blend merely
-  // because mass ordering or the eligibility ratio changes during contact.
+  // Visual contact is independent of predation eligibility: overlapping blobs
+  // of comparable size blend even when neither has enough mass to absorb the other.
+  // Retain the mass advantage gate for attraction before the circles touch.
   const touching = D(a, b) <= radius(a.agent) + radius(b.agent);
-  const heldContact =
-    (state.target || state.strength > 0) && touching && comparableVisualRadii(a, b, true);
   const active =
-    heldContact ||
-    (eligibleMetaballPair(a, b, state.target) &&
-      (touching || fieldsOverlap(a, b, state.target)));
+    (touching && comparableVisualRadii(a, b, state.target || state.strength > 0)) ||
+    (eligibleMetaballPair(a, b, state.target) && fieldsOverlap(a, b, state.target));
   state.target = active;
   state.strength = clamp(
     state.strength +
@@ -992,7 +990,7 @@ function stabilizeContactVisuals(live) {
     for (let j = i + 1; j < live.length; j++) {
       const a = live[i],
         b = live[j];
-      if (!eligibleMetaballPair(a, b, true)) continue;
+      if (!comparableVisualRadii(a, b, true)) continue;
       const distance = D(a, b),
         ra = radius(a.agent),
         rb = radius(b.agent);
