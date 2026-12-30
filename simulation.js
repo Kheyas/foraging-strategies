@@ -208,7 +208,6 @@ function refreshSeason() {
       Math.ceil(SEASON_LENGTH - ((t - seasonStart) % SEASON_LENGTH)) +
       "s<small>" +
       display.subtitle +
-      " · equal fees" +
       "</small>"
     : "Stable<small>Uniform nutrition · tiered fees</small>";
 }
