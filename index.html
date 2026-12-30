@@ -71,14 +71,15 @@ function pointer(e){const r=canvas.getBoundingClientRect();target={x:(e.clientX-
 canvas.addEventListener('pointermove',pointer);canvas.addEventListener('pointerdown',e=>{pointer(e);if(player)canvas.setPointerCapture(e.pointerId)});
 ui('mode').onclick=()=>{mode=1-mode;seasonStart=t;leadSince=t;lastLead=-1;ui('mode').className='';food=Array.from({length:220},pellet);for(const a of agents){a.think=0;a.previous=null;}refreshSeason()};
 ui('pause').onclick=()=>{paused=!paused;ui('pause').textContent=paused?'Resume':'Pause';renderStats()};ui('reset').onclick=()=>reset();ui('join').onclick=()=>{if(player){player=null;target=null;ui('join').textContent='Join arena';ui('hint').textContent='Watch inference methods compete.'}else{player=make(5);player.brain=0;target={x:player.x,y:player.y};ui('join').textContent='Leave arena';ui('hint').textContent='Steer with mouse or touch. Consume food, flee bigger blobs.'}renderStats()};
-const MAX_SPEED=32,FRAME_BUDGET=12;let speed=1,overrunStreak=0,recoveryStreak=0,limited=false,measuredTime=0,measuredSim=0,achieved=1;
-function refreshSpeed(){ui('speedlabel').textContent=speed+'×';ui('slower').disabled=speed<=.125;ui('faster').disabled=speed>=MAX_SPEED||limited;ui('faster').title=limited?'Simulation is falling behind; slow down or wait for recovery':'Double speed';ui('speedstate').textContent=limited?'CPU limit · '+achieved.toFixed(1)+'×':''}
-function setSpeed(next){if(next>speed&&limited)return;const previous=speed;speed=clamp(next,.125,MAX_SPEED);if(speed<previous){limited=false;overrunStreak=0;recoveryStreak=0;acc=0}refreshSpeed()}
-ui('slower').onclick=()=>setSpeed(speed/2);ui('faster').onclick=()=>setSpeed(speed*2);
-let last=0,acc=0;setSpeed(1);
-function frame(ms){if(!last)last=ms;let delta=Math.min(.1,(ms-last)/1000);last=ms;
-if(!paused&&delta>0){const requested=acc+delta*speed,cap=Math.max(.4,speed*.1);acc=Math.min(cap,requested);const begin=performance.now(),before=t;let steps=0;while(acc>=1/60&&steps<192&&(steps===0||performance.now()-begin<FRAME_BUDGET)){step(1/60);acc-=1/60;steps++}
-const overrun=requested>cap+.001||acc>=1/60;if(overrun){overrunStreak++;recoveryStreak=0;if(overrunStreak>=4)limited=true}else{overrunStreak=0;recoveryStreak++;if(recoveryStreak>=45)limited=false}
+const FRAME_BUDGET=12,STEP_SECONDS=1/60,MAX_STEPS_PER_FRAME=4096,STEP_EPS=1e-9;let speed=1,deviceLimit=Infinity,measuredTime=0,measuredSim=0,achieved=null,last=0,acc=0;
+function canIncrease(){const next=speed*2;return Number.isFinite(next)&&next<=Number.MAX_SAFE_INTEGER&&next<=deviceLimit}
+function refreshSpeed(){ui('speedlabel').textContent=speed+'×';ui('slower').disabled=speed<=.125;ui('faster').disabled=!canIncrease();ui('faster').title=Number.isFinite(deviceLimit)&&speed*2>deviceLimit?'Device speed limit reached; Reset to measure again':canIncrease()?'Double speed':'Numeric speed limit';ui('speedstate').textContent=Number.isFinite(deviceLimit)?'CPU limit '+deviceLimit+'×'+(achieved===null?'':' · '+achieved.toFixed(1)+'× actual'):''}
+function setSpeed(next){if(!Number.isFinite(next)||next>Number.MAX_SAFE_INTEGER||(next>speed&&next>deviceLimit))return;const previous=speed;speed=Math.max(.125,next);if(speed!==previous){acc=0;measuredTime=0;measuredSim=0;achieved=null}refreshSpeed()}
+function clearDeviceLimit(){deviceLimit=Infinity;acc=0;measuredTime=0;measuredSim=0;achieved=null;refreshSpeed()}
+ui('slower').onclick=()=>setSpeed(speed/2);ui('faster').onclick=()=>{if(canIncrease())setSpeed(speed*2)};ui('reset').onclick=()=>{clearDeviceLimit();reset()};setSpeed(1);
+function frame(ms){if(!last)last=ms;let delta=Math.max(0,Math.min(.1,(ms-last)/1000));last=ms;
+if(!paused&&delta>0){const requested=acc+delta*speed,cap=Math.min(120,Math.max(.4,speed*.1));acc=Math.min(cap,requested);const begin=performance.now(),before=t;let steps=0;while(acc+STEP_EPS>=STEP_SECONDS&&steps<MAX_STEPS_PER_FRAME&&(steps===0||performance.now()-begin<FRAME_BUDGET)){step(STEP_SECONDS);acc=Math.max(0,acc-STEP_SECONDS);steps++}
+const overrun=requested>cap+.001||acc+STEP_EPS>=STEP_SECONDS||performance.now()-begin>FRAME_BUDGET;if(overrun)deviceLimit=Math.min(deviceLimit,speed);
 measuredTime+=delta;measuredSim+=t-before;if(measuredTime>=.5){achieved=measuredSim/measuredTime;measuredTime=0;measuredSim=0}
 refreshSpeed();if(t>=nextStats){renderStats();nextStats=t+.5}}draw();requestAnimationFrame(frame)}
 reset();requestAnimationFrame(frame);
