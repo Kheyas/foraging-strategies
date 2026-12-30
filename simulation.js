@@ -809,7 +809,7 @@ function drawFieldGroup(plan, budget, scale, opacity, nextCache) {
     px = width / w,
     py = height / h,
     minMargin = Math.min(...nodes.map((a) => a.margin)),
-    edge = Math.max(0.15, Math.min(0.7, (Math.max(px, py) * 2) / minMargin));
+    edge = Math.max(0.06, Math.min(0.35, (Math.max(px, py) * 0.85) / minMargin));
   for (let j = 0, k = 0; j < h; j++)
     for (let i = 0; i < w; i++, k += 4) {
       const { sum, red, green, blue } = evaluateField(
@@ -817,7 +817,7 @@ function drawFieldGroup(plan, budget, scale, opacity, nextCache) {
         left + (i + 0.5) * px,
         top + (j + 0.5) * py,
       );
-      // Anti-aliased exterior edge; color is one normalized weighted mixture, so
+      // Crisp, subpixel anti-aliased exterior edge; color is one weighted mixture, so
       // three-way intersections cannot overpaint one another or leave inner seams.
       const alpha = clamp((sum - 1) / edge + 0.5, 0, 1);
       data[k] = red;
