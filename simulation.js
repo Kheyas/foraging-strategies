@@ -571,13 +571,19 @@ function visualInfluence(r) {
   return r + Math.min(20, Math.max(5, r * 0.34));
 }
 function fieldsOverlap(a, b) {
-  return D(a, b) < visualInfluence(a.r) + visualInfluence(b.r);
+  const big = Math.max(a.r, b.r),
+    small = Math.min(a.r, b.r);
+  const defaultGap = visualInfluence(a.r) + visualInfluence(b.r) - a.r - b.r;
+  // Disproportionate but still ordinary blobs get a shorter reach based on
+  // the smaller radius, so a large body cannot pull a long narrow extension.
+  const gap = big / small > 3.5 ? Math.min(defaultGap, small * 0.65) : defaultGap;
+  return D(a, b) < a.r + b.r + gap;
 }
-// Giant bodies remain clean circles: joining very unequal radii looks stretched.
+// Only geometrically extreme bodies and very unequal pairs stay separate.
 function comparableVisualRadii(a, b) {
   const big = Math.max(a.r, b.r),
     small = Math.min(a.r, b.r);
-  return small > 0 && big <= H * 0.22 && big / small <= 3.5;
+  return small > 0 && big <= H * 0.4 && big / small <= 7;
 }
 function eligibleMetaballPair(a, b) {
   return (
@@ -592,18 +598,11 @@ function simpleRendering() {
   );
 }
 function circleVisual(a) {
-  ctx.globalAlpha = 0.22;
-  ctx.fillStyle = a.color;
-  ctx.beginPath();
-  ctx.arc(a.x, a.y, a.r + 5, 0, Math.PI * 2);
-  ctx.fill();
   ctx.globalAlpha = 1;
+  ctx.fillStyle = a.color;
   ctx.beginPath();
   ctx.arc(a.x, a.y, a.r, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = "#0c1910";
-  ctx.lineWidth = 2;
-  ctx.stroke();
 }
 function colorChannels(color) {
   const hex = color.slice(1);
@@ -822,8 +821,7 @@ function draw() {
     ctx.fill();
   }
   for (const visual of drawBlobVisuals()) {
-    const a = visual.agent,
-      r = visual.r;
+    const a = visual.agent;
     ctx.fillStyle = "#142019";
     ctx.font = "bold 11px system-ui";
     ctx.textAlign = "center";
@@ -837,13 +835,6 @@ function draw() {
       a.x,
       a.y,
     );
-    if (a.type === 5) {
-      ctx.strokeStyle = "#fff";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(a.x, a.y, r + 6, 0, Math.PI * 2);
-      ctx.stroke();
-    }
   }
 }
 // Normalize to four cohort slots, counting temporarily vacant slots as zero mass.
