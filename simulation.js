@@ -1361,10 +1361,10 @@ function renderStats() {
     Math.floor(t) +
     "s";
 }
-// A single stable native button toggles the detailed overview for every cohort.
+// A single stable native switch toggles the detailed overview for every cohort.
 ui("details-toggle").onclick = () => {
   showDetails = !showDetails;
-  ui("details-toggle").setAttribute("aria-pressed", String(showDetails));
+  ui("details-toggle").setAttribute("aria-checked", String(showDetails));
   ui("legend").classList.toggle("is-detailed", showDetails);
 };
 ui("godmode").onclick = () => {

@@ -1,6 +1,9 @@
 * {
   box-sizing: border-box;
 }
+html {
+  scrollbar-gutter: stable;
+}
 html,
 body {
   margin: 0;
@@ -538,7 +541,7 @@ p {
 .stat {
   position: relative;
   display: grid;
-  grid-template-rows: 32px 32px 32px 54px;
+  grid-template-rows: 32px 32px 32px 122px;
   gap: 4px;
   padding: 12px;
   align-items: start;
@@ -579,7 +582,7 @@ p {
   border-top: 1px solid #354b3c;
 }
 .stat .spark {
-  height: 32px;
+  height: 100px;
   margin: 5px 0 1px;
 }
 .stat .sparkval {
@@ -602,19 +605,56 @@ p {
   min-width: 0;
 }
 #details-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   height: 35px;
   min-height: 35px;
-  flex: 0 0 70px;
-  width: 70px;
-  padding: 6px 9px;
+  flex: 0 0 91px;
+  width: 91px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: #b9c9b9;
   font-size: 13px;
   border-radius: 8px;
   white-space: nowrap;
 }
-#details-toggle[aria-pressed="true"] {
+.switch-track {
+  position: relative;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 18px;
+  border-radius: 12px;
+  border: 1px solid #536a56;
+  background: #26382d;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.switch-track::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #a7b9aa;
+  transition: transform 140ms ease, background-color 140ms ease;
+}
+#details-toggle[aria-checked="true"] .switch-track {
   border-color: #c1ee91;
-  color: #c1ee91;
-  background: #293f2d;
+  background: #c1ee91;
+}
+#details-toggle[aria-checked="true"] .switch-track::after {
+  transform: translateX(14px);
+  background: #26382d;
+}
+@media (prefers-reduced-motion: reduce) {
+  .switch-track,
+  .switch-track::after {
+    transition: none;
+  }
 }
 .stat b {
   padding-right: 0;
@@ -623,18 +663,25 @@ p {
   display: none;
 }
 .legend.is-detailed .stat {
-  grid-template-rows: 32px 32px 32px 54px 126px;
+  grid-template-rows: 32px 32px 44px 110px;
+}
+.legend.is-detailed .stat .def {
+  display: none;
+}
+.legend.is-detailed .stat .spark {
+  height: 22px;
 }
 .legend.is-detailed .stat-secondary {
   display: grid;
-  grid-template-rows: 62px 16px 30px;
-  gap: 4px;
-  padding-top: 6px;
+  grid-template-rows: 54px 16px 26px;
+  gap: 2px;
+  padding-top: 4px;
   border-top: 1px solid #354b3c;
   min-width: 0;
 }
 .stat-secondary .stat-meta {
-  gap: 4px 8px;
+  margin-top: 0;
+  gap: 2px 8px;
 }
 .stat-secondary .metric-label {
   font-size: 11px;
@@ -651,7 +698,7 @@ p {
   }
   .stat {
     padding: 10px;
-    grid-template-rows: 32px 32px 32px 54px;
+    grid-template-rows: 32px 32px 32px 122px;
   }
   .stat b {
     font-size: 13px;
@@ -691,6 +738,6 @@ p {
     max-width: 100%;
   }
   .legend.is-detailed .stat {
-    grid-template-rows: 32px 32px 32px 54px 126px;
+    grid-template-rows: 32px 32px 44px 110px;
   }
 }

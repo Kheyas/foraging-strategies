@@ -7,7 +7,7 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>Foraging Strategies</title>
-    <link rel="stylesheet" href="styles.css?v=0.11.21" />
+    <link rel="stylesheet" href="styles.css?v=0.11.22" />
   </head>
   <body>
     <main>
@@ -16,7 +16,7 @@
           <h1>Foraging Strategies</h1>
           <small class="subtitle">
             <span>Same arena. Different inference.</span>
-            <span class="version" aria-label="Version 0.11.21">· v0.11.21</span>
+            <span class="version" aria-label="Version 0.11.22">· v0.11.22</span>
             <a
               class="source"
               href="https://github.com/Kheyas/foraging-strategies"
@@ -102,11 +102,13 @@
           <button
             type="button"
             id="details-toggle"
-            aria-pressed="false"
+            role="switch"
+            aria-checked="false"
             aria-controls="legend"
             title="Show or hide details for every strategy"
           >
-            Details
+            <span>Details</span>
+            <span class="switch-track" aria-hidden="true"></span>
           </button>
         </div>
       </div>
@@ -156,6 +158,6 @@
         </p>
       </details>
     </main>
-    <script src="simulation.js?v=0.11.21"></script>
+    <script src="simulation.js?v=0.11.22"></script>
   </body>
 </html>
