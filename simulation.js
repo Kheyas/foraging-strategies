@@ -690,7 +690,7 @@ function fieldNodes(group) {
       reach2: reach * reach,
       margin: reach - a.r,
       rgb: colorChannels(a.color),
-      weight: a.alpha ?? 1,
+      weight: (a.alpha ?? 1) * ((a.blendWeight ?? 1) / (group.blendAlpha || 1)),
     };
   });
 }
@@ -957,7 +957,7 @@ function visualComponents(live, ghosts) {
     const a = root(i),
       b = root(j);
     if (a !== b) parent[b] = a;
-    links.push({ i, strength });
+    links.push({ i, j, strength });
   }
   for (let i = 0; i < live.length; i++)
     for (let j = i + 1; j < live.length; j++) {
@@ -975,10 +975,13 @@ function visualComponents(live, ghosts) {
     if (!groups.has(r)) groups.set(r, []);
     groups.get(r).push(nodes[i]);
   }
+  for (const node of nodes) node.blendWeight = 0;
   for (const group of groups.values()) group.blendAlpha = 0;
   for (const link of links) {
     const group = groups.get(root(link.i));
     group.blendAlpha = Math.max(group.blendAlpha, link.strength);
+    nodes[link.i].blendWeight = Math.max(nodes[link.i].blendWeight, link.strength);
+    nodes[link.j].blendWeight = Math.max(nodes[link.j].blendWeight, link.strength);
   }
   return [...groups.values()];
 }
@@ -1078,7 +1081,10 @@ function drawBlobVisuals() {
   for (const group of groups) {
     const p = byGroup.get(group),
       opacity = group.blendAlpha * restoration;
-    if (!p || opacity < 0.999) for (const a of group) if (a.agent) circleVisual(a);
+    // Preserve weakly linked members' full visible body while their field joins or leaves.
+    // Mature members need no backing circles, keeping the compound silhouette clean.
+    for (const a of group)
+      if (a.agent && (!p || opacity < 0.999 || a.blendWeight < 0.999)) circleVisual(a);
     if (p && opacity > 0 && !drawFieldGroup(p, budget, scale, opacity, nextCache)) {
       if (opacity >= 0.999) for (const a of group) if (a.agent) circleVisual(a);
       fieldBudgetBlocked = true;
